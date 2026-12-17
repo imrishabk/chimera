@@ -13,6 +13,11 @@ service AIService {
   rpc IngestDocuments(IngestRequest) returns (IngestResponse);
   rpc QueryRAG(QueryRequest) returns (QueryResponse);
   rpc Health(HealthRequest) returns (HealthResponse);
+
+  // Lifecycle. All are idempotent: missing data succeeds with zero counts.
+  rpc DeleteSessionData(DeleteSessionDataRequest) returns (DeleteSessionDataResponse);
+  rpc DeleteDocuments(DeleteDocumentsRequest) returns (DeleteDocumentsResponse);
+  rpc ListDocuments(ListDocumentsRequest) returns (ListDocumentsResponse);
 }
 
 message Message {
@@ -25,12 +30,23 @@ message ChatRequest {
   repeated Message messages = 2;
   float temperature = 3; // Temperature of the model as request is sent
   int32 max_tokens = 4;  // 0 = model default
+
+  // Grounding (additive). use_rag=false keeps legacy plain chat.
+  bool use_rag = 5;
+  int32 rag_k = 6;                 // 0 = server default
+  map<string, string> filter = 7;  // extra vector metadata filters
 }
 
 message ChatResponse {
   string session_id = 1;
   Message message = 2; // Single token chunk when streaming
   bool done = 3;
+
+  // Retrieved evidence. Sent on the first streamed frame (possibly empty
+  // when use_rag is set) and on unary Chat responses.
+  repeated Source sources = 4;
+  // Non-fatal notice, e.g. retrieval was unavailable and the answer is ungrounded.
+  string warning = 5;
 }
 
 message ChatHistoryRequest {
@@ -90,4 +106,43 @@ message HealthResponse {
   string status = 1;
   string version = 2;
   google.protobuf.Timestamp timestamp = 3;
+}
+
+message DeleteSessionDataRequest {
+  string session_id = 1;
+}
+
+message DeleteSessionDataResponse {
+  bool success = 1;
+  int64 vectors_deleted = 2;
+  int64 messages_deleted = 3;
+  string error = 4;
+}
+
+message DeleteDocumentsRequest {
+  string session_id = 1;
+  repeated string doc_ids = 2;
+}
+
+message DeleteDocumentsResponse {
+  bool success = 1;
+  int64 vectors_deleted = 2;
+  string error = 3;
+}
+
+message ListDocumentsRequest {
+  string session_id = 1;
+}
+
+message DocumentSummary {
+  string doc_id = 1;
+  string source = 2;
+  string source_type = 3;
+  string page_title = 4;
+  int64 chunk_count = 5;
+}
+
+message ListDocumentsResponse {
+  repeated DocumentSummary documents = 1;
+  string error = 2;
 }
