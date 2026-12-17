@@ -1,10 +1,18 @@
-import sys
 import asyncio
+import sys
 
 import grpc
+import pytest
 
 sys.path.insert(0, "grpc_gen/generated")
 from ai_core.v1 import ai_core_pb2, ai_core_pb2_grpc
+
+pytestmark = pytest.mark.skip(
+    reason=(
+        "manual integration script: requires a running AI Core on "
+        "localhost:50051 plus database and provider credentials"
+    )
+)
 
 
 async def test_health():
@@ -81,9 +89,7 @@ async def test_query(docs_id):
             k=4,
         )
         response = await stub.QueryRAG(request)
-        print(
-            f"✅ QueryRAG: answer_len={len(response.answer)}, sources={len(response.sources)}"
-        )
+        print(f"✅ QueryRAG: answer_len={len(response.answer)}, sources={len(response.sources)}")
         assert len(response.answer) > 0
         assert len(response.sources) > 0
         assert "[Source" in response.answer

@@ -1,8 +1,6 @@
 import inspect
-import typing
 from collections.abc import Callable
 from functools import wraps
-from typing import Any
 
 import grpc
 import structlog
@@ -11,7 +9,11 @@ logger = structlog.get_logger()
 
 
 class AIServiceError(Exception):
-    """Base exception for AI service"""
+    """Base exception for AI service errors.
+
+    Subclasses map to a gRPC status code. The error message is exposed to the
+    caller, so it must never contain secrets, prompts, or document content.
+    """
 
     grpc_code = grpc.StatusCode.INTERNAL
 
@@ -28,7 +30,22 @@ class ExternalServiceError(AIServiceError):
     grpc_code = grpc.StatusCode.UNAVAILABLE
 
 
+class UnavailableError(ExternalServiceError):
+    """Provider/database/vector store is unavailable."""
+
+
+class ResourceExhaustedError(AIServiceError):
+    grpc_code = grpc.StatusCode.RESOURCE_EXHAUSTED
+
+
 def handle_grpc_errors(method: Callable) -> Callable:
+    """Translate service exceptions into gRPC failures.
+
+    Unary handlers must fail the RPC (never return an empty success message).
+    Streaming handlers set the status and stop iterating; they must not emit a
+    fake terminal ``done=True`` frame after an error.
+    """
+
     if inspect.isasyncgenfunction(method):
 
         @wraps(method)
@@ -37,15 +54,18 @@ def handle_grpc_errors(method: Callable) -> Callable:
                 async for item in method(self, request, context):
                     yield item
             except AIServiceError as e:
-                context.set_code(e.grpc_code)
-                context.set_details(str(e))
-                logger.warning("Service error", method=method.__name__, error=str(e))
-            except Exception as e:
-                context.set_code(grpc.StatusCode.INTERNAL)
-                context.set_details("Internal server error")
-                logger.exception(
-                    "Unhandled error", method=method.__name__, error=str(e)
+                _set_error(context, e.grpc_code, str(e))
+                logger.warning(
+                    "Service error",
+                    method=method.__name__,
+                    code=e.grpc_code.name,
+                    error=str(e),
                 )
+                return
+            except Exception as e:  # noqa: BLE001
+                _set_error(context, grpc.StatusCode.INTERNAL, "Internal server error")
+                logger.exception("Unhandled error", method=method.__name__, error=str(e))
+                return
 
         return stream_wrapper
 
@@ -54,28 +74,39 @@ def handle_grpc_errors(method: Callable) -> Callable:
         try:
             return await method(self, request, context)
         except AIServiceError as e:
-            context.set_code(e.grpc_code)
-            context.set_details(str(e))
-            logger.warning("Service error", method=method.__name__, error=str(e))
-            return _empty_response(method)
-        except Exception as e:
-            context.set_code(grpc.StatusCode.INTERNAL)
-            context.set_details("Internal server error")
+            logger.warning(
+                "Service error",
+                method=method.__name__,
+                code=e.grpc_code.name,
+                error=str(e),
+            )
+            await _abort(context, e.grpc_code, str(e))
+        except Exception as e:  # noqa: BLE001
             logger.exception("Unhandled error", method=method.__name__, error=str(e))
-            return _empty_response(method)
+            await _abort(context, grpc.StatusCode.INTERNAL, "Internal server error")
 
     return unary_wrapper
 
 
-def _empty_response(method: Callable) -> Any:
-    return_type = typing.get_type_hints(method).get("return")
-    if return_type:
-        try:
-            return return_type()
-        except Exception:  # noqa
-            logger.warning(
-                "Could not construct empty response",
-                method=method.__name__,
-                return_type=return_type,
-            )
-    return None
+def _set_error(
+    context: grpc.aio.ServicerContext | None,
+    code: grpc.StatusCode,
+    details: str,
+) -> None:
+    if context is None:
+        return
+    context.set_code(code)
+    context.set_details(details)
+
+
+async def _abort(
+    context: grpc.aio.ServicerContext | None,
+    code: grpc.StatusCode,
+    details: str,
+) -> None:
+    """Abort the RPC. ``context.abort`` raises, so this never returns."""
+    if context is None:
+        raise AIServiceError(details)
+    await context.abort(code, details)
+    # ``abort`` is expected to raise; guard against a non-conforming context.
+    raise AIServiceError(details)
