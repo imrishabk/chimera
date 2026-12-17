@@ -145,9 +145,9 @@ func parseSlideXML(r io.Reader) ([]slidePara, error) {
 	dec := xml.NewDecoder(r)
 	var paras []slidePara
 	var (
-		inP, inT  bool
-		isList    bool
-		curText   strings.Builder
+		inP, inT bool
+		isList   bool
+		curText  strings.Builder
 	)
 	flush := func() {
 		t := strings.TrimSpace(curText.String())

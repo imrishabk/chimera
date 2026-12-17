@@ -9,9 +9,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
 	"github.com/imrishabk/chimera/services/worker/internal/config"
 	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
+	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
 	"github.com/imrishabk/chimera/services/worker/internal/ingest"
 	"github.com/imrishabk/chimera/services/worker/internal/model"
 )

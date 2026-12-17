@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -25,13 +27,20 @@ import (
 )
 
 func init() {
-	err := godotenv.Load("../../.env")
-	if err != nil {
-		log.Fatal("FAILED to load .env file", "error", err)
-	}
+	// .env is a developer convenience only. Containers and production
+	// deployments inject configuration through the process environment, so a
+	// missing .env must not be fatal.
+	_ = godotenv.Load("../../.env")
 }
 
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "probe the local /health endpoint and exit 0 (healthy) or 1 (unhealthy)")
+	flag.Parse()
+
+	if *healthcheck {
+		os.Exit(runHealthcheck())
+	}
+
 	pool, err := createDatabasePool()
 	if err != nil {
 		log.Fatal("Failed to connect to database", "error", err)
@@ -52,7 +61,7 @@ func main() {
 	log.Info("Successfully created GRPC client")
 
 	srv := initializeServer(pool, grpcClient)
-	log.Info("Starting server", "port", 8000, "db_connected", true)
+	log.Info("Starting server", "addr", srv.Addr, "db_connected", true)
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatal("failed to start server", "error", err)
@@ -107,10 +116,65 @@ func initializeServer(pool *pgxpool.Pool, grpcClient *grpcclient.Client) *http.S
 	}
 
 	srv := &http.Server{
-		Addr:    ":8000",
+		Addr:    httpAddr(),
 		Handler: middleware.CORS(r),
 	}
 	return srv
+}
+
+// httpAddr returns the listen address for the HTTP server.
+// HTTP_ADDR defaults to :8000 for backwards compatibility.
+func httpAddr() string {
+	if addr := os.Getenv("HTTP_ADDR"); addr != "" {
+		return addr
+	}
+	return ":8000"
+}
+
+// runHealthcheck performs a single liveness probe against the local worker.
+// It exists because the distroless runtime image has no curl or wget.
+//
+// TODO(OPS-02): switch the probe to /ready once spec 05 (health & readiness)
+// lands; /ready verifies the database and AI Core instead of just the process.
+func runHealthcheck() int {
+	client := &http.Client{Timeout: 3 * time.Second}
+	// Liveness is moving to /health (spec 05). Until that lands, routes are
+	// mounted under /api, so /api/health is the current public probe.
+	urls := []string{healthcheckURL(), healthcheckURLForPath("/api/health")}
+
+	for _, url := range urls {
+		resp, err := client.Get(url) //nolint:noctx // short-lived probe with its own timeout
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "healthcheck: GET %s: %v\n", url, err)
+			continue
+		}
+		status := resp.StatusCode
+		resp.Body.Close()
+		if status == http.StatusOK {
+			return 0
+		}
+		fmt.Fprintf(os.Stderr, "healthcheck: GET %s: status %d\n", url, status)
+	}
+	return 1
+}
+
+// healthcheckURL builds the probe URL from HTTP_ADDR, normalising wildcard
+// bind addresses (":8000", "0.0.0.0:8000", "[::]:8000") to loopback.
+func healthcheckURL() string {
+	return healthcheckURLForPath("/health")
+}
+
+func healthcheckURLForPath(path string) string {
+	addr := httpAddr()
+	switch {
+	case strings.HasPrefix(addr, ":"):
+		addr = "127.0.0.1" + addr
+	case strings.HasPrefix(addr, "0.0.0.0:"):
+		addr = "127.0.0.1:" + strings.TrimPrefix(addr, "0.0.0.0:")
+	case strings.HasPrefix(addr, "[::]:"):
+		addr = "127.0.0.1:" + strings.TrimPrefix(addr, "[::]:")
+	}
+	return "http://" + addr + path
 }
 
 func createDatabasePool() (*pgxpool.Pool, error) {

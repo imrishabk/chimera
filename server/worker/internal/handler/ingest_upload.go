@@ -143,7 +143,15 @@ func (h *IngestHandler) Upload(w http.ResponseWriter, r *http.Request) error {
 		cleanup()
 		return appErrs.ErrInvalidUpload
 	}
-	userID := extractUserID(r)
+	userID, ok := currentUserID(r)
+	if !ok {
+		cleanup()
+		return appErrs.ErrInvalidToken
+	}
+	if err := h.requireSessionOwner(r.Context(), userID, sessionID); err != nil {
+		cleanup()
+		return err
+	}
 	job, err := h.job.EnqueueUpload(r.Context(), sessionID, userID, files, pageTitle)
 	if err != nil {
 		cleanup()

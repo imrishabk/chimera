@@ -15,8 +15,8 @@ import (
 // numbered/bullet paragraphs -> "- ", tables -> GFM tables.
 // Images, footnotes, headers/footers are dropped in v1.
 type DOCXExtractor struct {
-	MaxEntries       int   // default 1000
-	MaxUncompressed  int64 // default 200MB
+	MaxEntries      int   // default 1000
+	MaxUncompressed int64 // default 200MB
 }
 
 func (DOCXExtractor) Supports(mime, ext string) bool {
@@ -183,15 +183,15 @@ func parseDocxXML(r io.Reader) ([]mdBlock, int, error) {
 	var blocks []mdBlock
 	tableCount := 0
 	var (
-		inP, inR, inT, inTbl, inTr, inTc     bool
-		inB, inI, inPStyle, inNumPr          bool
-		curBold, curItalic                   bool
-		curText                              strings.Builder
-		curStyle                             string
-		curIsList                            bool
-		curTable                             [][]string
-		curRow                               []string
-		curCell                              strings.Builder
+		inP, inR, inT, inTbl, inTr, inTc bool
+		inB, inI, inPStyle, inNumPr      bool
+		curBold, curItalic               bool
+		curText                          strings.Builder
+		curStyle                         string
+		curIsList                        bool
+		curTable                         [][]string
+		curRow                           []string
+		curCell                          strings.Builder
 	)
 	flushParagraph := func() {
 		t := curText.String()

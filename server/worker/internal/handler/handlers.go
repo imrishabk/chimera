@@ -27,11 +27,11 @@ func NewHandlers(svc *service.Services) *Handlers {
 	}
 	if svc.RAG != nil {
 		if svc.IngestJob != nil {
-			h.Ingest = NewIngestJobHandler(svc.IngestJob, svc.RAG)
+			h.Ingest = NewIngestJobHandler(svc.IngestJob, svc.RAG, svc.Chat)
 		} else {
-			h.Ingest = NewIngestHandler(svc.RAG)
+			h.Ingest = NewIngestHandler(svc.RAG, svc.Chat)
 		}
-		h.Query = NewQueryHandler(svc.RAG)
+		h.Query = NewQueryHandler(svc.RAG, svc.Chat)
 	}
 	return h
 }

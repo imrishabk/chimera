@@ -49,7 +49,7 @@ func TestChatServiceIntegration(t *testing.T) {
 		Text:      "integration test message",
 	}
 
-	_, err := svc.CreateChat(context.Background(), req)
+	_, err := svc.CreateChat(context.Background(), uuid.MustParse("00000000-0000-0000-0000-000000000002"), req)
 	if err != nil {
 		t.Logf("CreateChat call result (expected error if DB/gRPC unavailable): %v", err)
 	} else {

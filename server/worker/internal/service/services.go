@@ -1,6 +1,11 @@
 package service
 
-import "github.com/imrishabk/chimera/services/worker/internal/repo"
+import (
+	"context"
+	"time"
+
+	"github.com/imrishabk/chimera/services/worker/internal/repo"
+)
 
 type Services struct {
 	Auth      AuthService
@@ -14,6 +19,9 @@ func NewServices(repos *repo.Repositories) *Services {
 		Auth: NewAuthService(repos.User, repos.UserSession),
 		Chat: NewChatService(repos.User, repos.Session),
 	}
+	// Expired sessions are pruned at startup and hourly. The goroutine lives
+	// for the process lifetime; production shutdown terminates the process.
+	go RunSessionCleanup(context.Background(), s.Auth, time.Hour)
 	return s
 }
 

@@ -6,6 +6,9 @@ var (
 	ErrInvalidParam = &BadRequestError{"invalid parameter"}
 	ErrInvalidQuery = &BadRequestError{"invalid query"}
 
+	// Request body limits
+	ErrBodyTooLarge = &PayloadTooLargeError{"request body too large"}
+
 	// User
 	ErrUserNotFound      = &NotFoundError{"user not found"}
 	ErrInvalidUser       = &BadRequestError{"invalid user"}
@@ -14,10 +17,13 @@ var (
 	ErrDuplicateUser     = &ConflictError{"user with that login already exists"}
 	ErrIncorrectPassword = &UnauthorizedError{"incorrect password"}
 	ErrSamePassword      = &BadRequestError{"old and new password cannot be same"}
+	ErrForbidden         = &ForbiddenError{"forbidden"}
 
 	// Session
-	ErrInvalidSession  = &BadRequestError{"invalid session"}
-	ErrSessionNotFound = &NotFoundError{"session not found"}
+	ErrInvalidSession    = &BadRequestError{"invalid session"}
+	ErrSessionNotFound   = &NotFoundError{"session not found"}
+	ErrEmptyTitle        = &BadRequestError{"title cannot be empty"}
+	ErrAICoreUnavailable = &ServiceUnavailableError{"AI Core is unavailable; nothing was deleted. Try again shortly"}
 
 	// Token
 	ErrTokenNotFound = &UnauthorizedError{"session token not found"}

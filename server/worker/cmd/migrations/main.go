@@ -14,9 +14,10 @@ import (
 )
 
 func init() {
-	if err := godotenv.Load("../../.env"); err != nil {
-		log.Fatal("failed to load .env file", "error", err)
-	}
+	// .env is a developer convenience only. The migrate container receives its
+	// configuration through the process environment, so a missing .env must not
+	// be fatal.
+	_ = godotenv.Load("../../.env")
 }
 
 func main() {

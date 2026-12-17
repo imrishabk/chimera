@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -27,7 +26,7 @@ func NewAuthHandler(svc service.AuthService) *AuthHandler {
 
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) error {
 	var req model.RegisterRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		return err
 	}
 	if err := appValidator.Validate.Struct(req); err != nil {
@@ -46,8 +45,8 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) error {
 
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) error {
 	var req model.LoginRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		return appErrs.ErrInvalidBody
+	if err := decodeJSON(r, &req); err != nil {
+		return err
 	}
 	if err := appValidator.Validate.Struct(req); err != nil {
 		var valErrs validator.ValidationErrors
@@ -64,10 +63,13 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) error {
-	userID := chi.URLParam(r, "userId")
+	callerID, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
+	}
 	var req model.UpdateUserRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		return appErrs.ErrInvalidBody
+	if err := decodeJSON(r, &req); err != nil {
+		return err
 	}
 	if err := appValidator.Validate.Struct(req); err != nil {
 		var valErrs validator.ValidationErrors
@@ -79,9 +81,13 @@ func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) error {
 	if req.OldPassword == req.NewPassword {
 		return appErrs.ErrSamePassword
 	}
-	uid, err := parseUUID(userID, r)
+	uid, err := parseUUID(chi.URLParam(r, "userId"), r)
 	if err != nil {
 		return appErrs.ErrInvalidUser
+	}
+	// A caller may only modify their own account.
+	if uid != callerID {
+		return appErrs.ErrForbidden
 	}
 	u, err := h.svc.UpdateUser(r.Context(), uid, &req)
 	if err != nil {
@@ -90,16 +96,26 @@ func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) error {
 	return writeJSONData(w, http.StatusOK, u)
 }
 
-func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) error {
-	token := r.Header.Get("X-User-Token")
-	if token == "" {
-		token = r.Header.Get("Authorization")
+// Me returns the authenticated user's profile.
+func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) error {
+	uid, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
 	}
+	u, err := h.svc.GetUser(r.Context(), uid)
+	if err != nil {
+		return err
+	}
+	return writeJSONData(w, http.StatusOK, u)
+}
+
+func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) error {
+	token := extractToken(r)
 	var req struct {
 		ExpiresAt string `json:"expires_at"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		return appErrs.ErrInvalidBody
+	if err := decodeJSON(r, &req); err != nil {
+		return err
 	}
 	newToken, err := h.svc.RefreshUserSession(r.Context(), token, parseExpiry(req.ExpiresAt))
 	if err != nil {

@@ -1,0 +1,17 @@
+.git
+.gitignore
+.env
+.env.*
+Dockerfile
+.dockerignore
+
+# Tests and fixtures are not needed to build the production binaries.
+**/*_test.go
+**/testdata
+coverage.out
+coverage.html
+
+# Local build output.
+/worker
+/migrate
+/bin

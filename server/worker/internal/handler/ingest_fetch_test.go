@@ -33,11 +33,11 @@ func fetchReq(t *testing.T, body string) *http.Request {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/ingestion/fetch", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	return req
+	return authed(req, testUserA)
 }
 
 func TestFetchAcceptsURLs(t *testing.T) {
-	h := NewIngestJobHandlerWithConfig(&mockFetchJob{}, &mockRAG{}, config.DefaultIngestConfig())
+	h := NewIngestJobHandlerWithConfig(&mockFetchJob{}, &mockRAG{}, &mockChatService{}, config.DefaultIngestConfig())
 	sid := uuid.NewString()
 	req := fetchReq(t, `{"session_id":"`+sid+`","urls":["https://example.com/a","https://example.com/b"]}`)
 	w := httptest.NewRecorder()
@@ -48,7 +48,7 @@ func TestFetchAcceptsURLs(t *testing.T) {
 }
 
 func TestFetchRejectsMissingSession(t *testing.T) {
-	h := NewIngestJobHandlerWithConfig(&mockFetchJob{}, &mockRAG{}, config.DefaultIngestConfig())
+	h := NewIngestJobHandlerWithConfig(&mockFetchJob{}, &mockRAG{}, &mockChatService{}, config.DefaultIngestConfig())
 	req := fetchReq(t, `{"urls":["https://example.com/a"]}`)
 	w := httptest.NewRecorder()
 	AppHandler(h.FetchURLs).ServeHTTP(w, req)
@@ -58,7 +58,7 @@ func TestFetchRejectsMissingSession(t *testing.T) {
 }
 
 func TestFetchRejectsEmptyURLs(t *testing.T) {
-	h := NewIngestJobHandlerWithConfig(&mockFetchJob{}, &mockRAG{}, config.DefaultIngestConfig())
+	h := NewIngestJobHandlerWithConfig(&mockFetchJob{}, &mockRAG{}, &mockChatService{}, config.DefaultIngestConfig())
 	req := fetchReq(t, `{"session_id":"`+uuid.NewString()+`","urls":[]}`)
 	w := httptest.NewRecorder()
 	AppHandler(h.FetchURLs).ServeHTTP(w, req)
@@ -68,9 +68,9 @@ func TestFetchRejectsEmptyURLs(t *testing.T) {
 }
 
 func TestFetchMapsDisabledTo400(t *testing.T) {
-	h := NewIngestJobHandlerWithConfig(&mockFetchJob{fetchErr: context.DeadlineExceeded}, &mockRAG{}, config.DefaultIngestConfig())
+	h := NewIngestJobHandlerWithConfig(&mockFetchJob{fetchErr: context.DeadlineExceeded}, &mockRAG{}, &mockChatService{}, config.DefaultIngestConfig())
 	_ = h
-	h2 := NewIngestJobHandlerWithConfig(&mockFetchJob{fetchErr: errURLDisabled()}, &mockRAG{}, config.DefaultIngestConfig())
+	h2 := NewIngestJobHandlerWithConfig(&mockFetchJob{fetchErr: errURLDisabled()}, &mockRAG{}, &mockChatService{}, config.DefaultIngestConfig())
 	req := fetchReq(t, `{"session_id":"`+uuid.NewString()+`","urls":["https://example.com/a"]}`)
 	w := httptest.NewRecorder()
 	AppHandler(h2.FetchURLs).ServeHTTP(w, req)
@@ -83,7 +83,7 @@ func TestFetchMapsDisabledTo400(t *testing.T) {
 }
 
 func TestFetchMapsQueueFullTo503(t *testing.T) {
-	h := NewIngestJobHandlerWithConfig(&mockFetchJob{fetchErr: errQueueFull()}, &mockRAG{}, config.DefaultIngestConfig())
+	h := NewIngestJobHandlerWithConfig(&mockFetchJob{fetchErr: errQueueFull()}, &mockRAG{}, &mockChatService{}, config.DefaultIngestConfig())
 	req := fetchReq(t, `{"session_id":"`+uuid.NewString()+`","urls":["https://example.com/a"]}`)
 	w := httptest.NewRecorder()
 	AppHandler(h.FetchURLs).ServeHTTP(w, req)

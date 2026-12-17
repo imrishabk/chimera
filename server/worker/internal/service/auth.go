@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"charm.land/log/v2"
 	"github.com/google/uuid"
 	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
 	"github.com/imrishabk/chimera/services/worker/internal/model"
@@ -22,6 +23,16 @@ type AuthService interface {
 	LogoutFromAllDevice(c context.Context, userID uuid.UUID) error
 	LogoutFromAllDeviceByToken(c context.Context, token string) error
 	ValidateToken(c context.Context, token string) (*model.UserSession, error)
+	// CleanupExpiredSessions deletes sessions that expired more than the
+	// retention window (currently 7 days) ago. It is safe to call concurrently.
+	CleanupExpiredSessions(c context.Context) (int64, error)
+}
+
+// expiredSessionCleaner is implemented by the Postgres user-session
+// repository. Keeping it as a narrow optional interface avoids widening the
+// repository interface for every consumer.
+type expiredSessionCleaner interface {
+	DeleteExpiredBefore(ctx context.Context, age time.Duration) (int64, error)
 }
 
 type authService struct {
@@ -164,4 +175,44 @@ func (s *authService) ValidateToken(c context.Context, token string) (*model.Use
 		return nil, appErrs.ErrExpiredToken
 	}
 	return ses, nil
+}
+
+// CleanupExpiredSessions removes sessions that expired more than seven days
+// ago. Repositories without cleanup support (e.g. lightweight test doubles)
+// are treated as a no-op.
+func (s *authService) CleanupExpiredSessions(c context.Context) (int64, error) {
+	cleaner, ok := s.userSession.(expiredSessionCleaner)
+	if !ok {
+		return 0, nil
+	}
+	return cleaner.DeleteExpiredBefore(c, 7*24*time.Hour)
+}
+
+// RunSessionCleanup runs CleanupExpiredSessions once at startup and then on
+// every interval until ctx is cancelled. Callers typically pass time.Hour.
+func RunSessionCleanup(ctx context.Context, svc AuthService, interval time.Duration) {
+	if interval <= 0 {
+		interval = time.Hour
+	}
+	run := func() {
+		n, err := svc.CleanupExpiredSessions(ctx)
+		if err != nil {
+			log.Warn("auth: expired session cleanup failed", "error", err)
+			return
+		}
+		if n > 0 {
+			log.Info("auth: removed expired sessions", "count", n)
+		}
+	}
+	run()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			run()
+		}
+	}
 }

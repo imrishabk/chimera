@@ -16,9 +16,18 @@ var defaultDevOrigins = []string{
 	"http://127.0.0.1:3000",
 }
 
+func isProduction() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production")
+}
+
 func allowedOrigins() []string {
 	raw := strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS"))
 	if raw == "" {
+		if isProduction() {
+			// Production must configure origins explicitly; never fall back to
+			// the development allow-list.
+			return nil
+		}
 		return defaultDevOrigins
 	}
 	parts := strings.Split(raw, ",")
@@ -37,8 +46,11 @@ func originAllowed(origin string, allowed []string) bool {
 			return true
 		}
 	}
-	// Dev convenience: any localhost port and private-LAN http origins.
-	// Production should set CORS_ALLOWED_ORIGINS explicitly.
+	// Dev convenience only: any localhost port and private-LAN http origins.
+	// In production, only CORS_ALLOWED_ORIGINS is honoured.
+	if isProduction() {
+		return false
+	}
 	rest, ok := strings.CutPrefix(origin, "http://")
 	if !ok {
 		return false
@@ -100,7 +112,7 @@ func CORS(next http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Vary", "Origin")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Session-Token, X-User-Token, X-User-Id")
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Session-Token, X-User-Token")
 		w.Header().Set("Access-Control-Max-Age", "300")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

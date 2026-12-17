@@ -11,7 +11,11 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
+	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
 	"github.com/imrishabk/chimera/services/worker/internal/model"
 	"github.com/imrishabk/chimera/services/worker/internal/service"
 	appValidator "github.com/imrishabk/chimera/services/worker/internal/validator"
@@ -26,9 +30,13 @@ func NewChatHandler(svc service.ChatService) *ChatHandler {
 }
 
 func (h *ChatHandler) Send(w http.ResponseWriter, r *http.Request) error {
+	userID, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
+	}
 	var req model.ChatRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		return appErrs.ErrInvalidBody
+	if err := decodeJSON(r, &req); err != nil {
+		return err
 	}
 	if err := appValidator.Validate.Struct(req); err != nil {
 		var valErrs validator.ValidationErrors
@@ -37,7 +45,7 @@ func (h *ChatHandler) Send(w http.ResponseWriter, r *http.Request) error {
 		}
 		return err
 	}
-	resp, err := h.svc.CreateChat(r.Context(), &req)
+	resp, err := h.svc.CreateChat(r.Context(), userID, &req)
 	if err != nil {
 		return err
 	}
@@ -45,6 +53,10 @@ func (h *ChatHandler) Send(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *ChatHandler) List(w http.ResponseWriter, r *http.Request) error {
+	userID, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
+	}
 	sessionIDStr := r.URL.Query().Get("session_id")
 	if sessionIDStr == "" {
 		sessionIDStr = chi.URLParam(r, "sessionId")
@@ -53,7 +65,7 @@ func (h *ChatHandler) List(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return appErrs.ErrInvalidSession
 	}
-	messages, err := h.svc.ListChats(r.Context(), sid)
+	messages, err := h.svc.ListChats(r.Context(), userID, sid)
 	if err != nil {
 		return err
 	}
@@ -61,9 +73,13 @@ func (h *ChatHandler) List(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *ChatHandler) Stream(w http.ResponseWriter, r *http.Request) error {
+	userID, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
+	}
 	var req model.ChatRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		return appErrs.ErrInvalidBody
+	if err := decodeJSON(r, &req); err != nil {
+		return err
 	}
 	if err := appValidator.Validate.Struct(req); err != nil {
 		var valErrs validator.ValidationErrors
@@ -73,7 +89,7 @@ func (h *ChatHandler) Stream(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 
-	stream, err := h.svc.ChatStream(r.Context(), &req)
+	stream, err := h.svc.ChatStream(r.Context(), userID, &req)
 	if err != nil {
 		return err
 	}
@@ -83,65 +99,132 @@ func (h *ChatHandler) Stream(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		flusher = nil
+	sse := newSSEWriter(w)
+	sessionID := req.SessionID.String()
+	metaSent := false
+	sendMeta := func(sources []*aicorepb.Source) {
+		if metaSent {
+			return
+		}
+		metaSent = true
+		sse.event("meta", map[string]interface{}{
+			"session_id": sessionID,
+			"sources":    sseSources(sources),
+		})
 	}
 
 	ctx := r.Context()
 	for {
-		select {
-		case <-ctx.Done():
+		if ctx.Err() != nil {
 			return nil
-		default:
 		}
 
 		resp, err := stream.Recv()
 		if err == io.EOF {
-			data, _ := json.Marshal(map[string]interface{}{
-				"done":       true,
-				"session_id": req.SessionID.String(),
-			})
-			fmt.Fprintf(w, "data: %s\n\n", data)
-			if flusher != nil {
-				flusher.Flush()
-			}
+			sendMeta(nil)
+			sse.event("done", map[string]interface{}{"done": true, "session_id": sessionID})
 			return nil
 		}
 		if err != nil {
-			errData, _ := json.Marshal(map[string]string{"error": err.Error()})
-			fmt.Fprintf(w, "event: error\ndata: %s\n\n", errData)
-			if flusher != nil {
-				flusher.Flush()
+			if ctx.Err() != nil {
+				return nil
 			}
+			sendMeta(nil)
+			sse.event("error", map[string]string{"error": streamErrorMessage(err)})
 			return nil
 		}
 
-		content := ""
-		role := "assistant"
-		if resp.GetMessage() != nil {
-			content = resp.GetMessage().GetContent()
-			if resp.GetMessage().GetRole() != "" {
-				role = resp.GetMessage().GetRole()
+		sendMeta(resp.GetSources())
+		if warning := resp.GetWarning(); warning != "" {
+			sse.event("warning", map[string]string{"warning": warning})
+		}
+
+		content := resp.GetMessage().GetContent()
+		if content != "" {
+			role := resp.GetMessage().GetRole()
+			if role == "" {
+				role = "assistant"
 			}
-		}
-		payload := map[string]interface{}{
-			"token":      content,
-			"content":    content,
-			"role":       role,
-			"done":       resp.GetDone(),
-			"session_id": resp.GetSessionId(),
-		}
-		if payload["session_id"] == "" {
-			payload["session_id"] = req.SessionID.String()
-		}
-		data, _ := json.Marshal(payload)
-		fmt.Fprintf(w, "data: %s\n\n", data)
-		if flusher != nil {
-			flusher.Flush()
+			sse.event("", map[string]interface{}{
+				"token":      content,
+				"content":    content,
+				"role":       role,
+				"done":       false,
+				"session_id": sessionID,
+			})
 		}
 		if resp.GetDone() {
+			sse.event("done", map[string]interface{}{"done": true, "session_id": sessionID})
 			return nil
 		}
+	}
+}
+
+// sseWriter writes Server-Sent Events frames and flushes after each one.
+type sseWriter struct {
+	w       http.ResponseWriter
+	flusher http.Flusher
+}
+
+func newSSEWriter(w http.ResponseWriter) *sseWriter {
+	flusher, _ := w.(http.Flusher)
+	return &sseWriter{w: w, flusher: flusher}
+}
+
+// event writes one frame. An empty name produces a default "message" frame.
+func (s *sseWriter) event(name string, payload interface{}) {
+	data, err := json.Marshal(payload)
+	if err != nil {
+		return
+	}
+	if name != "" {
+		fmt.Fprintf(s.w, "event: %s\n", name)
+	}
+	fmt.Fprintf(s.w, "data: %s\n\n", data)
+	if s.flusher != nil {
+		s.flusher.Flush()
+	}
+}
+
+type sseSource struct {
+	Content  string            `json:"content"`
+	Metadata map[string]string `json:"metadata"`
+	Score    float32           `json:"score"`
+}
+
+func sseSources(sources []*aicorepb.Source) []sseSource {
+	out := make([]sseSource, 0, len(sources))
+	for _, source := range sources {
+		metadata := source.GetMetadata()
+		if metadata == nil {
+			metadata = map[string]string{}
+		}
+		out = append(out, sseSource{
+			Content:  source.GetContent(),
+			Metadata: metadata,
+			Score:    source.GetScore(),
+		})
+	}
+	return out
+}
+
+// streamErrorMessage turns a gRPC failure into a message safe to show users.
+func streamErrorMessage(err error) string {
+	st, ok := status.FromError(err)
+	if !ok {
+		return "The answer stream failed. Try sending the question again."
+	}
+	switch st.Code() {
+	case codes.ResourceExhausted:
+		return "The model provider is rate limiting requests. Wait a moment and try again."
+	case codes.Unavailable, codes.DeadlineExceeded:
+		return "The model provider is unavailable right now. Try again shortly."
+	case codes.InvalidArgument:
+		if msg := st.Message(); msg != "" {
+			return msg
+		}
+		return "The question could not be processed."
+	default:
+		return "The answer stream failed. Try sending the question again."
 	}
 }
