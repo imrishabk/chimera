@@ -1,0 +1,1917 @@
+openapi: 3.1.0
+info:
+  title: Chimera API
+  version: 1.0.0
+  summary: HTTP contract for the Chimera research platform worker.
+  description: |
+    The Chimera worker exposes a JSON REST API in front of the Go ingestion
+    pipeline and the Python AI Core (gRPC).
+
+    ## Contract status
+
+    This document describes the **target v1 contract** from
+    [`docs/specs/07-api-contract.md`](specs/07-api-contract.md). Operations are
+    tagged with `x-status`:
+
+    - `current` — implemented in the worker today.
+    - `planned` — specified but not implemented yet. Do not build against it
+      without checking the code first.
+    - `deprecated` — still served, but will be removed.
+
+    The canonical prefix `/api/v1` is planned. Current builds mount the same
+    router at `/api`; both prefixes are expected to work for one release.
+    Clients should prefer `/api/v1`.
+
+    ## Envelope
+
+    Success responses are `{"success": true, "data": ...}`. Errors are
+    `{"success": false, "error": ["human readable message"]}`. The `error`
+    field is always an array. A `request_id` may be added to either envelope.
+
+    ## Authentication
+
+    Protected routes require an opaque session token:
+
+    ```http
+    Authorization: Bearer <token>
+    ```
+
+    `X-Session-Token` is accepted for legacy clients. Identity is always taken
+    from the validated token; `user_id` in a path or body is never trusted.
+
+    ## Pagination
+
+    List endpoints accept `limit` (default 20, max 100) and `offset` (default
+    0) and return a `meta` object alongside `data`. `meta` is additive: older
+    clients that read only `data` keep working.
+
+    ## Retryability
+
+    `429`, `502`, and `503` are retryable with exponential backoff. Other `4xx`
+    responses are not. `DELETE` and logout operations are idempotent.
+  contact:
+    name: Chimera project
+    url: https://github.com/imrishabk/chimera
+  license:
+    name: No license file in this repository
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Canonical v1 prefix (planned router alias; current builds serve /api).
+  - url: http://localhost:8000/api
+    description: Legacy prefix served by current builds; deprecated after the v1 alias lands.
+security:
+  - bearerAuth: []
+tags:
+  - name: Auth
+    description: Registration, login, token lifecycle, and the current user.
+  - name: Sessions
+    description: Research sessions and their document lifecycle.
+  - name: Chat
+    description: Non-streaming and streaming conversations, plus history.
+  - name: Ingestion
+    description: JSON push, multipart upload, URL fetch, and job tracking.
+  - name: Query
+    description: One-shot retrieval-augmented question answering.
+  - name: Operations
+    description: Health, readiness, and Prometheus metrics.
+
+paths:
+  /auth/register:
+    post:
+      operationId: registerUser
+      tags: [Auth]
+      summary: Register a user
+      description: Creates a user account. Public endpoint; rate limited per IP.
+      x-status: current
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            examples:
+              register:
+                value:
+                  username: ada.lovelace
+                  email: ada@example.com
+                  password: CorrectHorse9!
+      responses:
+        '200':
+          description: User created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/login:
+    post:
+      operationId: loginUser
+      tags: [Auth]
+      summary: Log in
+      description: Exchanges username and password for an opaque session token. Public endpoint; rate limited per IP and username.
+      x-status: current
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            examples:
+              login:
+                value:
+                  username: ada.lovelace
+                  password: CorrectHorse9!
+      responses:
+        '200':
+          description: Authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/refresh:
+    post:
+      operationId: refreshToken
+      tags: [Auth]
+      summary: Rotate the session token
+      description: |
+        Issues a new token and invalidates the presented one. Clients must
+        replace the stored token with the new value. The old token is not
+        accepted afterwards.
+      x-status: current
+      requestBody:
+        required: true
+        description: Send `{}` when no custom expiry is needed.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+      responses:
+        '200':
+          description: New token issued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/logout:
+    post:
+      operationId: logout
+      tags: [Auth]
+      summary: Log out the current token
+      description: Invalidates the presented session token. Idempotent.
+      x-status: current
+      responses:
+        '200':
+          description: Token invalidated (or already invalid).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/logout/all:
+    post:
+      operationId: logoutAll
+      tags: [Auth]
+      summary: Log out all devices
+      description: Invalidates every session token for the authenticated user. Idempotent.
+      x-status: current
+      responses:
+        '200':
+          description: All sessions removed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/me:
+    get:
+      operationId: getCurrentUser
+      tags: [Auth]
+      summary: Get the current user
+      description: Resolves the authenticated user without decoding the opaque token.
+      x-status: current
+      responses:
+        '200':
+          description: Current user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /auth/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/UserIdPath'
+    put:
+      operationId: updateUser
+      tags: [Auth]
+      summary: Update profile or password
+      description: Callers may only update their own account; a mismatched path user returns 403.
+      x-status: current
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserRequest'
+      responses:
+        '200':
+          description: Updated user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      operationId: deleteUser
+      tags: [Auth]
+      summary: Delete the current account
+      description: |
+        Planned (LIFE-05). Deletes the caller's sessions, ingest jobs, chat
+        history, and vectors before removing the user. AI Core failures return
+        502/503 and leave the user in place so the operation can be retried.
+      x-status: planned
+      responses:
+        '204':
+          description: Account and all owned data deleted. Retry-safe.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /session:
+    post:
+      operationId: createSession
+      tags: [Sessions]
+      summary: Create a session
+      description: |
+        Creates a session owned by the authenticated user. Identity comes from
+        the token; a `user_id` in the body is ignored. A title is optional and
+        currently stored only after the lifecycle migration (spec 04).
+      x-status: current
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionCreateRequest'
+      responses:
+        '200':
+          description: Session created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+              examples:
+                created:
+                  value:
+                    success: true
+                    data:
+                      id: 0f3b8a1e-6a2b-4c8e-9d11-2a7f5c9e4b10
+                      user_id: 8d2f6b4a-1c3d-4e5f-8a9b-0c1d2e3f4a5b
+                      title: ''
+                      created_at: '2026-11-28T09:15:00Z'
+                      updated_at: '2026-11-28T09:15:00Z'
+                      archived_at: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /session/list:
+    get:
+      operationId: listSessions
+      tags: [Sessions]
+      summary: List the current user's sessions
+      description: Canonical form. The user comes from the token, never from the path.
+      x-status: current
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Owned sessions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /session/list/{userId}:
+    get:
+      operationId: listSessionsByUser
+      tags: [Sessions]
+      summary: List sessions for a user (deprecated)
+      description: |
+        Deprecated. Kept for one release. The path user must equal the caller;
+        otherwise the endpoint returns 404 to avoid confirming other accounts.
+      x-status: deprecated
+      deprecated: true
+      parameters:
+        - $ref: '#/components/parameters/UserIdPath'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Owned sessions.
+          headers:
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /session/{sessionId}:
+    parameters:
+      - $ref: '#/components/parameters/SessionIdPath'
+    get:
+      operationId: getSession
+      tags: [Sessions]
+      summary: Get a session
+      description: Returns the session only when it is owned by the caller.
+      x-status: current
+      responses:
+        '200':
+          description: Session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    patch:
+      operationId: updateSession
+      tags: [Sessions]
+      summary: Rename a session
+      description: |
+        Planned (LIFE-01). Owner only. Trims the title; 1-120 characters.
+      x-status: planned
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SessionUpdateRequest'
+      responses:
+        '200':
+          description: Updated session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    delete:
+      operationId: deleteSession
+      tags: [Sessions]
+      summary: Delete a session and all of its data
+      description: |
+        Planned (LIFE-02). Owner only. Deletes vectors and chat history in AI
+        Core, then the session row (cascading ingest jobs). Returns 503 without
+        deleting anything when AI Core is unavailable, so retries are safe.
+      x-status: planned
+      responses:
+        '204':
+          description: Session and all owned data deleted. Idempotent.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /session/{sessionId}/documents:
+    get:
+      operationId: listSessionDocuments
+      tags: [Sessions]
+      summary: List documents in a session
+      description: |
+        Planned (LIFE-04). Owner only. Proxies AI Core `ListDocuments` and groups
+        vectors by document ID.
+      x-status: planned
+      parameters:
+        - $ref: '#/components/parameters/SessionIdPath'
+      responses:
+        '200':
+          description: Documents in the session.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DocumentListResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /chat:
+    get:
+      operationId: listChatMessages
+      tags: [Chat]
+      summary: Get chat history
+      description: |
+        Returns stored messages for a session owned by the caller. History lives
+        in AI Core (`chat_history`). Pagination `meta` is additive.
+      x-status: current
+      parameters:
+        - name: session_id
+          in: query
+          required: true
+          description: Session whose history should be returned.
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Chat messages, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatHistoryResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+    post:
+      operationId: sendChatMessage
+      tags: [Chat]
+      summary: Send a chat message
+      description: |
+        Non-streaming chat. The target behavior is RAG-grounded by default with
+        sources in the response (spec 02). Current builds forward the message
+        history without retrieval; `rag`, `k`, and `filter` are planned fields
+        and are ignored until CHAT-01/02 land.
+      x-status: current
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+            examples:
+              grounded:
+                value:
+                  session_id: 0f3b8a1e-6a2b-4c8e-9d11-2a7f5c9e4b10
+                  input: What does the report say about latency?
+                  rag: true
+                  k: 4
+      responses:
+        '200':
+          description: Assistant reply.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChatResultResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /chat/stream:
+    post:
+      operationId: streamChatMessage
+      tags: [Chat]
+      summary: Stream a chat reply over SSE
+      description: |
+        Streams `text/event-stream`. The stable event sequence is:
+
+        1. `event: meta` — session ID and retrieved sources (planned; may be
+           absent in current builds).
+        2. unnamed `data:` frames — token payloads.
+        3. optional `event: warning` — degraded retrieval.
+        4. terminal `event: done` or `event: error`.
+
+        Clients must ignore unknown events and fields. The legacy inline
+        `data: {"done":true}` frame may also appear as a terminal marker.
+
+        The body is the same `ChatRequest` as `POST /chat`. Current builds do not
+        yet emit `meta`/`done` named events or sources; see spec 02.
+      x-status: current
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChatRequest'
+      responses:
+        '200':
+          description: SSE stream. Every frame is flushed immediately.
+          headers:
+            Cache-Control:
+              description: Always `no-cache`.
+              schema:
+                type: string
+                const: no-cache
+            X-Accel-Buffering:
+              description: Always `no` to disable proxy buffering.
+              schema:
+                type: string
+                const: 'no'
+          content:
+            text/event-stream:
+              x-sse-events:
+                meta:
+                  $ref: '#/components/schemas/SSEMeta'
+                token:
+                  $ref: '#/components/schemas/SSEToken'
+                warning:
+                  $ref: '#/components/schemas/SSEWarning'
+                done:
+                  $ref: '#/components/schemas/SSEDone'
+                error:
+                  $ref: '#/components/schemas/SSEError'
+              schema:
+                type: string
+                description: |
+                  SSE frames. Event payloads are defined by `SSEMeta`,
+                  `SSEToken`, `SSEWarning`, `SSEDone`, and `SSEError`.
+              examples:
+                stream:
+                  value: |
+                    event: meta
+                    data: {"session_id":"0f3b8a1e-6a2b-4c8e-9d11-2a7f5c9e4b10","sources":[{"content":"Latency is 42 ms.","metadata":{"source":"report.pdf","doc_id":"6b1c0f6e-1a2b-4c3d-9e8f-0123456789ab","page_title":"Performance"},"score":0.82}]}
+
+                    data: {"token":"Latency","content":"Latency","role":"assistant","done":false,"session_id":"0f3b8a1e-6a2b-4c8e-9d11-2a7f5c9e4b10"}
+
+                    event: done
+                    data: {"done":true,"session_id":"0f3b8a1e-6a2b-4c8e-9d11-2a7f5c9e4b10"}
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /ingestion:
+    post:
+      operationId: pushDocuments
+      tags: [Ingestion]
+      summary: Push documents as JSON
+      description: |
+        Accepts pre-extracted content (`content` + `source`) or a `documents`
+        array. When job tracking is available, returns an `IngestJob`; otherwise
+        it falls back to a synchronous AI Core ingest response.
+      x-status: current
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngestRequest'
+            examples:
+              single:
+                value:
+                  session_id: 0f3b8a1e-6a2b-4c8e-9d11-2a7f5c9e4b10
+                  content: "# Notes\n\nLatency is 42 ms."
+                  source: notes.md
+                  source_type: markdown
+      responses:
+        '200':
+          description: Job created or synchronous ingest result.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/IngestJobResponse'
+                  - $ref: '#/components/schemas/IngestResultResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /ingestion/upload:
+    post:
+      operationId: uploadDocuments
+      tags: [Ingestion]
+      summary: Upload files
+      description: |
+        Streams multipart files to a temp directory, validates MIME and limits,
+        and enqueues an asynchronous ingestion job. Returns `202` with the
+        pending job; poll `GET /ingestion/{jobId}` for status.
+
+        Supported in current builds: `.txt`, `.md`, `.pdf` (text-based), `.docx`,
+        `.pptx`, `.csv`, `.html`. Limits come from env:
+        `MAX_UPLOAD_MB_PER_FILE`, `MAX_FILES_PER_REQUEST`,
+        `MAX_TOTAL_MB_PER_REQUEST`.
+
+        Uploads are deduplicated by `(session_id, checksum)`; identical content
+        returns the existing completed job instead of re-embedding.
+      x-status: current
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UploadRequest'
+            encoding:
+              files:
+                contentType: application/octet-stream
+      responses:
+        '202':
+          description: Ingestion job accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestJobResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /ingestion/fetch:
+    post:
+      operationId: fetchUrls
+      tags: [Ingestion]
+      summary: Fetch and ingest URLs
+      description: |
+        Server-side URL fetch followed by HTML-to-Markdown extraction and
+        ingestion. Disabled unless `ALLOW_URL_FETCH=true`; returns 400
+        `url fetch disabled` otherwise. SSRF guards block private, loopback,
+        link-local, and multicast targets at resolve and dial time, cap
+        redirects at 3, and enforce a 10 s / 5 MB limit by default.
+      x-status: current
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FetchRequest'
+            examples:
+              fetch:
+                value:
+                  session_id: 0f3b8a1e-6a2b-4c8e-9d11-2a7f5c9e4b10
+                  urls:
+                    - https://example.com/report
+                  page_title: Example report
+      responses:
+        '202':
+          description: URL fetch job accepted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestJobResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /ingestion/{jobId}:
+    parameters:
+      - $ref: '#/components/parameters/JobIdPath'
+    get:
+      operationId: getIngestJob
+      tags: [Ingestion]
+      summary: Get an ingestion job
+      description: Poll endpoint for upload and URL-fetch jobs. Job owner only.
+      x-status: current
+      responses:
+        '200':
+          description: Job state.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestJobResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    delete:
+      operationId: deleteIngestJob
+      tags: [Ingestion]
+      summary: Delete an ingestion job and its vectors
+      description: |
+        Planned (LIFE-03). Job owner only. Deletes the job's vectors in AI Core
+        (when `doc_ids` are recorded), then the job row. On AI Core failure the
+        job row is kept and 503 is returned so the delete can be retried.
+      x-status: planned
+      responses:
+        '204':
+          description: Job and its vectors deleted. Idempotent.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /ingestion/list/{sessionId}:
+    get:
+      operationId: listIngestJobs
+      tags: [Ingestion]
+      summary: List ingestion jobs for a session
+      description: Returns jobs for a session owned by the caller, newest first.
+      x-status: current
+      parameters:
+        - $ref: '#/components/parameters/SessionIdPath'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Ingestion jobs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestJobListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /query:
+    post:
+      operationId: queryRag
+      tags: [Query]
+      summary: One-shot retrieval-augmented query
+      description: |
+        Explicit non-streaming RAG call. Embeds the query, retrieves the top-k
+        chunks for the session, and asks the LLM to answer with `[Source N]`
+        citations. Returns sources with metadata and scores.
+      x-status: current
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QueryRequest'
+            examples:
+              query:
+                value:
+                  session_id: 0f3b8a1e-6a2b-4c8e-9d11-2a7f5c9e4b10
+                  query: What is the measured latency?
+                  k: 4
+      responses:
+        '200':
+          description: Answer with citations.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueryResultResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          $ref: '#/components/responses/BadGateway'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /health:
+    get:
+      operationId: getHealth
+      tags: [Operations]
+      summary: Liveness probe
+      description: |
+        Cheap process check. Always 200 while the server is accepting requests;
+        does not verify the database or AI Core. Public.
+      x-status: current
+      security: []
+      responses:
+        '200':
+          description: Process is alive.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              examples:
+                healthy:
+                  value:
+                    success: true
+                    status: healthy
+        '503':
+          description: Process is shutting down.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /ready:
+    get:
+      operationId: getReady
+      tags: [Operations]
+      summary: Readiness probe
+      description: |
+        Planned (OPS-02). Checks the database (1 s) and AI Core gRPC health
+        (2 s). Returns 503 with the failing check. Public.
+      x-status: planned
+      security: []
+      parameters:
+        - name: verbose
+          in: query
+          required: false
+          description: Include component details (non-production only).
+          schema:
+            type: integer
+            enum: [0, 1]
+            default: 0
+      responses:
+        '200':
+          description: All dependencies ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              examples:
+                ready:
+                  value:
+                    success: true
+                    status: ready
+                    checks:
+                      db: ok
+                      ai_core: ok
+        '503':
+          description: At least one dependency is not ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              examples:
+                notReady:
+                  value:
+                    success: false
+                    status: not_ready
+                    checks:
+                      db: ok
+                      ai_core: unavailable
+
+  /metrics:
+    get:
+      operationId: getMetrics
+      tags: [Operations]
+      summary: Prometheus metrics
+      description: |
+        Planned (OPS-03). Prometheus text exposition. Restricted to operators;
+        in production it should be reachable only from the metrics scraper
+        (network policy) or with a dedicated bearer token. Public in development.
+      x-status: planned
+      responses:
+        '200':
+          description: Prometheus exposition format.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: |
+                # HELP chimera_http_requests_total HTTP requests handled.
+                # TYPE chimera_http_requests_total counter
+                chimera_http_requests_total{method="GET",route="/api/health",status="200"} 12
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: |
+        Opaque session token issued by `/auth/login` or `/auth/refresh`.
+        Send as `Authorization: Bearer <token>`. `X-Session-Token` is accepted
+        for legacy clients but is not recommended.
+
+  parameters:
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum items to return (default 20, max 100).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    Offset:
+      name: offset
+      in: query
+      required: false
+      description: Number of items to skip.
+      schema:
+        type: integer
+        minimum: 0
+        default: 0
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: |
+        Planned. A UUID supplied by the client. Replays within 24 hours return
+        the original response. Uploads are already deduplicated by content
+        checksum even without this header.
+      schema:
+        type: string
+        format: uuid
+    SessionIdPath:
+      name: sessionId
+      in: path
+      required: true
+      description: Session UUID.
+      schema:
+        type: string
+        format: uuid
+    UserIdPath:
+      name: userId
+      in: path
+      required: true
+      description: User UUID. Must equal the authenticated caller.
+      schema:
+        type: string
+        format: uuid
+    JobIdPath:
+      name: jobId
+      in: path
+      required: true
+      description: Ingestion job UUID.
+      schema:
+        type: string
+        format: uuid
+
+  headers:
+    XRequestID:
+      description: Correlation ID echoed from the request or generated by the worker.
+      schema:
+        type: string
+    RetryAfter:
+      description: Seconds to wait before retrying a rate-limited request.
+      schema:
+        type: integer
+        minimum: 1
+    Deprecation:
+      description: Present on deprecated routes; clients should migrate.
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Invalid body, path parameter, or query parameter.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          examples:
+            validation:
+              value:
+                success: false
+                error: ['session_id: this field is required']
+                request_id: 5b8f0c2a-3d4e-4f60-8a1b-2c3d4e5f6a7b
+    Unauthorized:
+      description: Missing, invalid, or expired token.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          examples:
+            invalid:
+              value:
+                success: false
+                error: ['invalid or expired token']
+    Forbidden:
+      description: Authenticated but not allowed (for example, updating another account).
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          examples:
+            forbidden:
+              value:
+                success: false
+                error: ['forbidden']
+    NotFound:
+      description: Resource does not exist or is not owned by the caller.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          examples:
+            missing:
+              value:
+                success: false
+                error: ['session not found']
+    Conflict:
+      description: Duplicate username/email or identical content already ingested.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+    PayloadTooLarge:
+      description: Request body or uploaded file exceeds the configured limit.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          examples:
+            file:
+              value:
+                success: false
+                error: ['file exceeds per-file size limit']
+    TooManyRequests:
+      description: Rate limit exceeded. Retry after the `Retry-After` delay.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          examples:
+            limited:
+              value:
+                success: false
+                error: ['rate limit exceeded']
+    InternalServerError:
+      description: Unexpected server error. Details are logged, not returned.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          examples:
+            internal:
+              value:
+                success: false
+                error: ['internal server error']
+    BadGateway:
+      description: A downstream service (AI Core or ingestion) failed.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          examples:
+            upstream:
+              value:
+                success: false
+                error: ['failed to send request to ingestion service']
+    ServiceUnavailable:
+      description: A dependency is unavailable or the ingest queue is full. Retryable.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestID'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/APIError'
+          examples:
+            queue:
+              value:
+                success: false
+                error: ['ingestion queue full, try again later']
+
+  schemas:
+    APIResponse:
+      type: object
+      description: Base success envelope. Concrete responses narrow `data`.
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          description: Response payload; type depends on the operation.
+        request_id:
+          type: string
+          description: Optional correlation ID for support.
+      additionalProperties: false
+
+    APIError:
+      type: object
+      description: Error envelope. `error` is always an array of human-readable messages.
+      required: [success, error]
+      properties:
+        success:
+          type: boolean
+          const: false
+        error:
+          type: array
+          minItems: 1
+          items:
+            type: string
+        request_id:
+          type: string
+          description: Optional correlation ID for support.
+      additionalProperties: false
+
+    PaginationMeta:
+      type: object
+      required: [limit, offset, has_more]
+      properties:
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 100
+        offset:
+          type: integer
+          minimum: 0
+        has_more:
+          type: boolean
+        total:
+          type: integer
+          minimum: 0
+          description: Optional; only included when cheap to compute.
+      additionalProperties: false
+
+    User:
+      type: object
+      required: [id, username, email, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        email:
+          type: string
+          format: email
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      additionalProperties: false
+
+    Session:
+      type: object
+      description: |
+        A research session. `title`, `updated_at`, and `archived_at` are part of
+        the lifecycle target (spec 04); current builds return only `id`,
+        `user_id`, and `created_at`.
+      required: [id, user_id, created_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        title:
+          type: string
+          maxLength: 120
+          description: Display title; auto-filled from the first message or filename.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        archived_at:
+          type: [string, 'null']
+          format: date-time
+          description: Null unless archived (soft-delete is optional and not in v1).
+      additionalProperties: false
+
+    ChatMessage:
+      type: object
+      description: A single stored message.
+      required: [role, content]
+      properties:
+        role:
+          type: string
+          enum: [user, assistant, system]
+          description: Legacy AI Core history may use `AI`; clients should treat it as assistant.
+        content:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+          description: Present when history is read from a timestamped store.
+      additionalProperties: false
+
+    Source:
+      type: object
+      description: A retrieved chunk used to ground an answer.
+      required: [content, metadata, score]
+      properties:
+        content:
+          type: string
+          description: Chunk text (bounded by the chunk size).
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+          description: |
+            Provenance keys include `session_id`, `source`, `source_type`,
+            `doc_id`, `chunk_index`, `page_title`, and `chapter`.
+        score:
+          type: number
+          format: float
+          minimum: 0
+          maximum: 1
+          description: Similarity score; higher is more relevant.
+      additionalProperties: false
+
+    ChatResult:
+      type: object
+      description: Non-streaming assistant reply. `sources` is planned (spec 02).
+      required: [session_id, message, done]
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        message:
+          $ref: '#/components/schemas/ChatMessage'
+        done:
+          type: boolean
+        sources:
+          type: array
+          description: Retrieved chunks. Planned; omit or return `[]` until CHAT-02 lands.
+          items:
+            $ref: '#/components/schemas/Source'
+      additionalProperties: false
+
+    IngestJob:
+      type: object
+      required: [id, session_id, user_id, status, doc_count, created_at, updated_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        session_id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, processing, completed, failed]
+        source:
+          type: string
+          description: First filename or URL for the job.
+        source_type:
+          type: string
+          enum: [url, pdf, text, markdown, api]
+        doc_count:
+          type: integer
+          minimum: 0
+        error:
+          type: string
+          description: User-safe failure message; empty on success.
+        file_name:
+          type: [string, 'null']
+        mime_type:
+          type: [string, 'null']
+        file_size:
+          type: [integer, 'null']
+          format: int64
+        checksum:
+          type: [string, 'null']
+          description: SHA-256 used for `(session_id, checksum)` deduplication.
+        doc_ids:
+          type: array
+          description: Planned (LIFE-03). Document IDs written by this job.
+          items:
+            type: string
+            format: uuid
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+          description: Planned (LIFE-03).
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+      additionalProperties: false
+
+    DocumentSummary:
+      type: object
+      description: A logical document aggregated from its vectors (planned, LIFE-04).
+      required: [doc_id, source, source_type, chunk_count]
+      properties:
+        doc_id:
+          type: string
+          format: uuid
+        source:
+          type: string
+        source_type:
+          type: string
+          enum: [url, pdf, text, markdown, api]
+        page_title:
+          type: string
+        chunk_count:
+          type: integer
+          minimum: 1
+      additionalProperties: false
+
+    QueryResult:
+      type: object
+      required: [answer, sources, session_id]
+      properties:
+        answer:
+          type: string
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source'
+        session_id:
+          type: string
+          format: uuid
+      additionalProperties: false
+
+    RegisterRequest:
+      type: object
+      required: [username, email, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+          pattern: '^[a-zA-Z][a-zA-Z0-9]*(?:[._-][a-zA-Z0-9]+)*$'
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          description: At least 8 characters with uppercase, lowercase, digit, and symbol.
+      additionalProperties: false
+
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+      additionalProperties: false
+
+    RefreshRequest:
+      type: object
+      properties:
+        expires_at:
+          type: string
+          format: date-time
+          description: Desired expiry. Defaults to 24 hours from now.
+      additionalProperties: false
+
+    UpdateUserRequest:
+      type: object
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 20
+        email:
+          type: string
+          format: email
+        old_password:
+          type: string
+        new_password:
+          type: string
+          minLength: 8
+      additionalProperties: false
+
+    SessionCreateRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          maxLength: 120
+          description: Optional. Ignored in current builds until the lifecycle migration.
+      additionalProperties: false
+
+    SessionUpdateRequest:
+      type: object
+      required: [title]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+      additionalProperties: false
+
+    ChatRequest:
+      type: object
+      required: [session_id, input]
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        input:
+          type: string
+          minLength: 1
+        rag:
+          type: boolean
+          default: true
+          description: Planned (CHAT-01). Nil means true. `false` preserves legacy plain chat.
+        k:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 4
+          description: Planned (CHAT-01). Retrieved chunks; 0 means server default.
+        filter:
+          type: object
+          additionalProperties:
+            type: string
+          description: Planned (CHAT-01). Extra vector metadata filters.
+      additionalProperties: false
+
+    Document:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          description: Markdown content; the only field AI Core chunks.
+        source:
+          type: string
+        source_type:
+          type: string
+          enum: [url, pdf, text, markdown, api]
+        doc_id:
+          type: string
+          description: UUID generated by the pipeline, shared across chunks of one file.
+        chunk_index:
+          type: integer
+          format: int32
+        page_title:
+          type: string
+        chapter:
+          type: string
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+      additionalProperties: false
+
+    IngestRequest:
+      type: object
+      required: [session_id]
+      description: Provide either `documents` or `content` + `source`.
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        documents:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/Document'
+        content:
+          type: string
+          description: Single-document shorthand.
+        source:
+          type: string
+        source_type:
+          type: string
+          enum: [url, pdf, text, markdown, api]
+      additionalProperties: false
+
+    UploadRequest:
+      type: object
+      required: [session_id, files]
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        files:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: string
+            format: binary
+        page_title:
+          type: string
+          description: Applied when uploading a single file.
+        source_type_hint:
+          type: string
+          enum: [url, pdf, text, markdown, api]
+          description: Advisory only; MIME sniffing wins.
+      additionalProperties: false
+
+    FetchRequest:
+      type: object
+      required: [session_id, urls]
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        urls:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            type: string
+            format: uri
+            maxLength: 2048
+        page_title:
+          type: string
+      additionalProperties: false
+
+    QueryRequest:
+      type: object
+      required: [session_id, query]
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        query:
+          type: string
+          minLength: 1
+        k:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 4
+        filter:
+          type: object
+          additionalProperties:
+            type: string
+      additionalProperties: false
+
+    UserResponse:
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/User'
+
+    AuthTokenResponse:
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [token]
+              properties:
+                token:
+                  type: string
+                  description: Opaque session token. Store it securely; never log it.
+
+    MessageResponse:
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              type: string
+
+    SessionResponse:
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/Session'
+
+    SessionListResponse:
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/Session'
+            meta:
+              $ref: '#/components/schemas/PaginationMeta'
+
+    ChatHistoryResponse:
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/ChatMessage'
+            meta:
+              $ref: '#/components/schemas/PaginationMeta'
+
+    ChatResultResponse:
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/ChatResult'
+
+    IngestJobResponse:
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/IngestJob'
+
+    IngestJobListResponse:
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              type: array
+              items:
+                $ref: '#/components/schemas/IngestJob'
+            meta:
+              $ref: '#/components/schemas/PaginationMeta'
+
+    IngestResultResponse:
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              description: Synchronous fallback when job tracking is unavailable.
+              properties:
+                success:
+                  type: boolean
+                count:
+                  type: integer
+                docs_id:
+                  type: array
+                  items:
+                    type: string
+                error:
+                  type: string
+
+    DocumentListResponse:
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              type: object
+              required: [documents]
+              properties:
+                documents:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/DocumentSummary'
+
+    QueryResultResponse:
+      allOf:
+        - $ref: '#/components/schemas/APIResponse'
+        - type: object
+          properties:
+            data:
+              $ref: '#/components/schemas/QueryResult'
+
+    HealthResponse:
+      type: object
+      description: Health endpoints are not wrapped in the `data` envelope.
+      required: [success, status]
+      properties:
+        success:
+          type: boolean
+        status:
+          type: string
+          enum: [healthy, ready, not_ready]
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+          description: Component name to status, for `/ready`.
+      additionalProperties: false
+
+    SSEMeta:
+      type: object
+      description: First SSE event; announces retrieval results before tokens.
+      required: [session_id, sources]
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source'
+      additionalProperties: false
+
+    SSEToken:
+      type: object
+      description: Unnamed `data:` frame carrying a token or token batch.
+      required: [token, content, role, done, session_id]
+      properties:
+        token:
+          type: string
+        content:
+          type: string
+        role:
+          type: string
+          enum: [assistant]
+        done:
+          type: boolean
+          const: false
+        session_id:
+          type: string
+          format: uuid
+      additionalProperties: false
+
+    SSEWarning:
+      type: object
+      description: Non-fatal degradation, for example retrieval unavailable.
+      required: [warning]
+      properties:
+        warning:
+          type: string
+      additionalProperties: false
+
+    SSEDone:
+      type: object
+      description: Terminal event on successful completion.
+      required: [done, session_id]
+      properties:
+        done:
+          type: boolean
+          const: true
+        session_id:
+          type: string
+          format: uuid
+      additionalProperties: false
+
+    SSEError:
+      type: object
+      description: Terminal event on failure.
+      required: [error]
+      properties:
+        error:
+          type: string
+        request_id:
+          type: string
+      additionalProperties: false

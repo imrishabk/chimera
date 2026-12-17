@@ -1,0 +1,155 @@
+name: chimera
+
+# Only worker and client publish host ports. db and ai-core stay on the
+# private backend network. Secrets come from .env at runtime; nothing is baked
+# into an image.
+
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USERNAME:-chimera}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
+      POSTGRES_DB: ${DB_DATABASE:-chimera}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+    networks:
+      - backend
+
+  # One-shot schema migration. Uses the same image as the worker.
+  migrate:
+    build:
+      context: ./server/worker
+    image: chimera/worker:local
+    entrypoint: ["/migrate", "up"]
+    env_file:
+      - .env
+    environment:
+      DB_HOSTNAME: db
+      DB_PORT: "5432"
+      TMPDIR: /tmp
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+    networks:
+      - backend
+
+  # One-shot versioned migrations for the AI Core schema (rag_vec,
+  # chat_history, ...). AI Core refuses to start if anything is pending.
+  ai-core-migrate:
+    build:
+      context: .
+      dockerfile: server/ai-core/Dockerfile
+    image: chimera/ai-core:local
+    command: ["python", "-m", "app.migrate"]
+    env_file:
+      - .env
+    environment:
+      DB_HOSTNAME: db
+      DB_PORT: "5432"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+    networks:
+      - backend
+
+  ai-core:
+    # Root context so the Dockerfile can read the canonical proto contract.
+    build:
+      context: .
+      dockerfile: server/ai-core/Dockerfile
+    image: chimera/ai-core:local
+    env_file:
+      - .env
+    environment:
+      DB_HOSTNAME: db
+      DB_PORT: "5432"
+      GRPC_PORT: "50051"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      ai-core-migrate:
+        condition: service_completed_successfully
+    expose:
+      - "50051"
+    healthcheck:
+      test: ["CMD", "python", "/usr/local/bin/ai-core-healthcheck", "127.0.0.1:50051"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      - backend
+
+  worker:
+    build:
+      context: ./server/worker
+    image: chimera/worker:local
+    env_file:
+      - .env
+    environment:
+      DB_HOSTNAME: db
+      DB_PORT: "5432"
+      GRPC_AI_HOST: ai-core:50051
+      HTTP_ADDR: ":8000"
+      TMPDIR: /tmp
+    depends_on:
+      ai-core:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "8000:8000"
+    healthcheck:
+      # Distroless has no curl/wget; the binary probes itself. Switch the probe
+      # to /ready once spec 05 (OPS-02) lands.
+      test: ["CMD", "/worker", "-healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+    networks:
+      - backend
+
+  client:
+    build:
+      context: ./client
+      args:
+        PUBLIC_API_BASE_URL: /api
+    image: chimera/client:local
+    depends_on:
+      worker:
+        condition: service_healthy
+    ports:
+      - "4321:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+    networks:
+      - backend
+
+volumes:
+  pgdata:
+
+networks:
+  backend:
+    driver: bridge

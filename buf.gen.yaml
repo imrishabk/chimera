@@ -1,0 +1,24 @@
+version: v2
+
+# The buf module lives in proto/; make the template usable from the repo root
+# with a plain `buf generate`.
+inputs:
+  - directory: proto
+
+plugins:
+  # `module=` maps the proto go_package to the existing flat layout under
+  # server/worker/internal/grpc. If the Go module is renamed (API-03), update
+  # this value and the proto go_package together.
+  - remote: buf.build/protocolbuffers/go
+    out: server/worker
+    opt: module=github.com/imrishabk/chimera/services/worker
+  - remote: buf.build/grpc/go
+    out: server/worker
+    opt: module=github.com/imrishabk/chimera/services/worker
+
+  # Python message classes. The gRPC Python plugin is not shipped as a
+  # standalone protoc plugin, so `make proto` additionally runs grpcio-tools
+  # (see the proto-python Makefile target) to regenerate pb2, pyi and
+  # ai_core_pb2_grpc.py from the same contract.
+  - protoc_builtin: python
+    out: server/ai-core/grpc_gen/generated

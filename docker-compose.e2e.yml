@@ -1,0 +1,34 @@
+# Overlay for end-to-end runs without a real model provider:
+#   docker compose -f docker-compose.yml -f docker-compose.e2e.yml up -d --build
+# AI Core talks to a deterministic OpenAI-compatible stub, so answers and
+# rankings are reproducible and no API key or network access is needed.
+
+services:
+  fake-llm:
+    image: python:3.11-slim
+    command: ["python", "/tools/fake_openai.py", "--host", "0.0.0.0", "--port", "8765", "--dim", "64"]
+    volumes:
+      - ./server/ai-core/tools:/tools:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/v1/models')"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks:
+      - backend
+
+  ai-core-migrate:
+    environment:
+      EMBED_DIM: "64"
+
+  ai-core:
+    environment:
+      MODEL_PROVIDER: http://fake-llm:8765/v1
+      PROVIDER_API_KEY: fake
+      CHAT_MODEL: fake-chat
+      CHAT_MODEL_FALLBACK: ""
+      EMBED_MODEL: fake-embed
+      EMBED_DIM: "64"
+    depends_on:
+      fake-llm:
+        condition: service_healthy

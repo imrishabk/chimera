@@ -1,0 +1,231 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - ".github/ISSUE_TEMPLATE/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: go
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server/worker
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/worker/go.mod
+          cache-dependency-path: server/worker/go.sum
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test (race)
+        run: go test -race ./...
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@v6
+        with:
+          version: latest
+          working-directory: server/worker
+          args: --timeout=5m
+
+  python:
+    name: python
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server/ai-core
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: server/ai-core/uv.lock
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      - name: Generate gRPC stubs
+        run: |
+          uv run --with grpcio-tools==1.85.4 python -m grpc_tools.protoc \
+            -I ../../proto \
+            --python_out=grpc_gen/generated \
+            --pyi_out=grpc_gen/generated \
+            --grpc_python_out=grpc_gen/generated \
+            ../../proto/ai_core/v1/ai_core.proto
+          find grpc_gen/generated -type d -exec touch {}/__init__.py \;
+
+      - name: ruff check
+        run: uv run --with ruff ruff check .
+
+      - name: ruff format check
+        run: uv run --with ruff ruff format --check .
+
+      - name: pytest
+        run: uv run pytest -q
+
+  client:
+    name: client
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint / typecheck
+        run: |
+          if [ "$(node -p "require('./package.json').scripts?.lint || ''")" != "" ]; then
+            bun run lint
+          else
+            bun run check
+          fi
+
+      - name: Unit tests
+        run: bun run test
+
+      - name: Build
+        run: bun run build
+
+  proto:
+    name: proto
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: bufbuild/buf-setup-action@v1
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: buf lint
+        run: buf lint proto
+
+      - name: buf breaking
+        if: github.event_name == 'pull_request'
+        run: buf breaking proto --against ".git#branch=${{ github.base_ref }}"
+
+  openapi:
+    name: openapi
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lint OpenAPI (if present)
+        run: |
+          if [ ! -f docs/openapi.yaml ]; then
+            echo "docs/openapi.yaml not present yet (spec 07); skipping."
+            exit 0
+          fi
+          npx --yes @stoplight/spectral-cli@6 lint --ruleset .github/spectral.yaml docs/openapi.yaml
+
+  docker:
+    name: docker (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: worker
+            context: ./server/worker
+            dockerfile: ./server/worker/Dockerfile
+          - name: ai-core
+            context: .
+            dockerfile: ./server/ai-core/Dockerfile
+          - name: client
+            context: ./client
+            dockerfile: ./client/Dockerfile
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build ${{ matrix.name }} image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          push: false
+          load: false
+          tags: chimera/${{ matrix.name }}:ci
+          build-args: |
+            PUBLIC_API_BASE_URL=/api
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+
+  security:
+    name: security
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/worker/go.mod
+          cache-dependency-path: server/worker/go.sum
+
+      - name: gosec
+        run: |
+          cd server/worker
+          go run github.com/securego/gosec/v2/cmd/gosec@latest \
+            -severity high -confidence high ./...
+
+      - name: govulncheck
+        run: |
+          cd server/worker
+          go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: server/ai-core/uv.lock
+
+      - name: pip-audit
+        run: |
+          cd server/ai-core
+          uv export --frozen --no-dev --no-hashes --format requirements-txt > /tmp/requirements.txt
+          uvx pip-audit -r /tmp/requirements.txt
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: bun audit
+        run: |
+          cd client
+          bun audit
+
+      - name: trivy filesystem scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-dirs: client/node_modules,server/ai-core/.venv,.git
