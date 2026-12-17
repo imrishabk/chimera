@@ -1,0 +1,17 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+Dockerfile
+.dockerignore
+README.md
+
+node_modules/
+dist/
+.astro/
+test-results/
+playwright-report/
+blob-report/
+coverage/
+.vscode/

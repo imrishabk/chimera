@@ -1,0 +1,22 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import TopBar from '../layout/TopBar';
+
+interface Props {
+  title: string;
+  current?: 'chat' | 'dashboard' | 'query' | 'settings';
+  description?: string;
+}
+
+const { title, current, description } = Astro.props;
+---
+
+<Layout title={title} description={description}>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="app-shell">
+    <TopBar client:load current={current} />
+    <div class="app-body" id="main">
+      <slot />
+    </div>
+  </div>
+</Layout>

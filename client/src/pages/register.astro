@@ -1,0 +1,14 @@
+---
+import Layout from '../layouts/Layout.astro';
+import AuthAside from '../components/auth/AuthAside.astro';
+import RegisterForm from '../components/auth/RegisterForm';
+---
+
+<Layout title="Create account">
+  <div class="auth-shell">
+    <AuthAside mode="register" />
+    <main class="auth-main">
+      <RegisterForm client:only="react" />
+    </main>
+  </div>
+</Layout>

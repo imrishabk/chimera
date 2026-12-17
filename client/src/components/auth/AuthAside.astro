@@ -1,0 +1,36 @@
+---
+interface Props {
+  mode: 'login' | 'register';
+}
+
+const { mode } = Astro.props;
+const alternate = mode === 'login' ? '/register' : '/login';
+const alternateLabel = mode === 'login' ? 'Create account' : 'Sign in';
+---
+
+<aside class="auth-aside reveal reveal--rail">
+  <div class="auth-aside__top">
+    <a class="wordmark" href="/" aria-label="Chimera home">
+      <span class="wordmark__mark" aria-hidden="true">C</span>
+      <span class="wordmark__text">Chimera</span>
+    </a>
+    <a class="btn btn--ghost btn--sm" href={alternate}>{alternateLabel}</a>
+  </div>
+
+  <div class="stack gap-4">
+    <p class="eyebrow">Grounded research</p>
+    <h1 class="auth-aside__statement">
+      A research desk for a <em>hybrid mind.</em>
+    </h1>
+    <p class="auth-aside__note">
+      Documents stay with the conversation. Answers cite the evidence they used, so you
+      can check the work instead of trusting the prose.
+    </p>
+  </div>
+
+  <ul class="auth-aside__list">
+    <li>Upload the sources you already trust.</li>
+    <li>Ask across them, with citations in the answer.</li>
+    <li>Keep every session, job, and question in one archive.</li>
+  </ul>
+</aside>
