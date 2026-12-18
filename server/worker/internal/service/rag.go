@@ -80,6 +80,14 @@ func (s *ragService) IngestDocuments(ctx context.Context, req *model.IngestReque
 	return finalResp, nil
 }
 
+// DeleteDocuments removes a session's vectors for the given document IDs.
+func (s *ragService) DeleteDocuments(ctx context.Context, sessionID string, docIDs []string) (*aicorepb.DeleteDocumentsResponse, error) {
+	if s.client == nil {
+		return nil, fmt.Errorf("AI Core unavailable — gRPC client not connected")
+	}
+	return s.client.DeleteDocuments(ctx, sessionID, docIDs)
+}
+
 func (s *ragService) QueryRAG(ctx context.Context, req *model.QueryRequest) (*aicorepb.QueryResponse, error) {
 	if req == nil || req.Query == "" {
 		return nil, fmt.Errorf("query required")

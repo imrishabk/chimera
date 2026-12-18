@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -18,10 +19,55 @@ import (
 
 type AuthHandler struct {
 	svc service.AuthService
+	// accounts performs the data cascade for account deletion. Optional so
+	// handler tests that do not exercise deletion can omit it.
+	accounts accountDeleter
 }
 
-func NewAuthHandler(svc service.AuthService) *AuthHandler {
-	return &AuthHandler{svc: svc}
+type accountDeleter interface {
+	DeleteAccount(c context.Context, userID uuid.UUID) error
+}
+
+func NewAuthHandler(svc service.AuthService, accounts ...accountDeleter) *AuthHandler {
+	h := &AuthHandler{svc: svc}
+	if len(accounts) > 0 {
+		h.accounts = accounts[0]
+	}
+	return h
+}
+
+// DeleteUser permanently deletes the caller's account and all of its data
+// (DELETE /auth/{userId}). The current password is required.
+func (h *AuthHandler) DeleteUser(w http.ResponseWriter, r *http.Request) error {
+	callerID, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
+	}
+	uid, err := uuid.Parse(chi.URLParam(r, "userId"))
+	if err != nil {
+		return appErrs.ErrInvalidUser
+	}
+	if uid != callerID {
+		return appErrs.ErrForbidden
+	}
+	var body model.DeleteAccountRequest
+	if err := decodeJSON(r, &body); err != nil {
+		return err
+	}
+	if body.Password == "" {
+		return appErrs.ErrPasswordRequired
+	}
+	if err := h.svc.VerifyPassword(r.Context(), uid, body.Password); err != nil {
+		return err
+	}
+	if h.accounts == nil {
+		return appErrs.ErrAICoreUnavailable
+	}
+	if err := h.accounts.DeleteAccount(r.Context(), uid); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) error {
@@ -78,7 +124,7 @@ func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) error {
 		}
 		return err
 	}
-	if req.OldPassword == req.NewPassword {
+	if req.NewPassword != "" && req.OldPassword == req.NewPassword {
 		return appErrs.ErrSamePassword
 	}
 	uid, err := parseUUID(chi.URLParam(r, "userId"), r)

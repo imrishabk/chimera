@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
 	"github.com/imrishabk/chimera/services/worker/internal/model"
 )
 
@@ -133,5 +134,62 @@ func TestLoginInvalidJSONIsBadRequest(t *testing.T) {
 	AppHandler(h.Login).ServeHTTP(w, req)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("want 400 got %d", w.Code)
+	}
+}
+
+func (m *mockAuthService) VerifyPassword(_ context.Context, _ uuid.UUID, password string) error {
+	if password != "Correct#1" {
+		return appErrs.ErrIncorrectPassword
+	}
+	return nil
+}
+
+type recordingAccounts struct{ deleted []uuid.UUID }
+
+func (r *recordingAccounts) DeleteAccount(_ context.Context, id uuid.UUID) error {
+	r.deleted = append(r.deleted, id)
+	return nil
+}
+
+func TestDeleteUser(t *testing.T) {
+	cases := []struct {
+		name   string
+		caller uuid.UUID
+		target uuid.UUID
+		body   string
+		want   int
+	}{
+		{"self with password", testUserA, testUserA, `{"password":"Correct#1"}`, http.StatusNoContent},
+		{"wrong password", testUserA, testUserA, `{"password":"nope"}`, http.StatusUnauthorized},
+		{"missing password", testUserA, testUserA, `{}`, http.StatusBadRequest},
+		{"someone else", testUserA, testUserB, `{"password":"Correct#1"}`, http.StatusForbidden},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			accounts := &recordingAccounts{}
+			h := NewAuthHandler(&mockAuthService{}, accounts)
+			req := httptest.NewRequest(http.MethodDelete, "/auth/"+tc.target.String(), strings.NewReader(tc.body))
+			req = withChiParam(authed(req, tc.caller), "userId", tc.target.String())
+			w := httptest.NewRecorder()
+			AppHandler(h.DeleteUser).ServeHTTP(w, req)
+			if w.Code != tc.want {
+				t.Fatalf("want %d got %d: %s", tc.want, w.Code, w.Body.String())
+			}
+			if (tc.want == http.StatusNoContent) != (len(accounts.deleted) == 1) {
+				t.Fatalf("deleted=%v for status %d", accounts.deleted, w.Code)
+			}
+		})
+	}
+}
+
+func TestUpdateProfileWithoutPasswordFields(t *testing.T) {
+	h := NewAuthHandler(&mockAuthService{})
+	body := `{"username":"new_name","email":"new@example.com"}`
+	req := httptest.NewRequest(http.MethodPut, "/auth/"+testUserA.String(), strings.NewReader(body))
+	req = withChiParam(authed(req, testUserA), "userId", testUserA.String())
+	w := httptest.NewRecorder()
+	AppHandler(h.UpdateUser).ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("profile-only update must not need password fields, got %d: %s", w.Code, w.Body.String())
 	}
 }

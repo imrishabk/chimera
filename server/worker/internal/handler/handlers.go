@@ -21,7 +21,7 @@ type Handlers struct {
 
 func NewHandlers(svc *service.Services) *Handlers {
 	h := &Handlers{
-		Auth:    NewAuthHandler(svc.Auth),
+		Auth:    NewAuthHandler(svc.Auth, svc.Chat),
 		Session: NewSessionHandler(svc.Chat),
 		Chat:    NewChatHandler(svc.Chat),
 	}

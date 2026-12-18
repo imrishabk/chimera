@@ -15,6 +15,11 @@ type UpdateUserRequest struct {
 	NewPassword string `json:"new_password" validate:"omitempty,password"`
 }
 
+// DeleteAccountRequest confirms an account deletion with the current password.
+type DeleteAccountRequest struct {
+	Password string `json:"password"`
+}
+
 type LoginRequest struct {
 	Username string `json:"username" validate:"required"`
 	Password string `json:"password" validate:"required"`

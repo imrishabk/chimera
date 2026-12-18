@@ -18,6 +18,8 @@ var (
 	ErrIncorrectPassword = &UnauthorizedError{"incorrect password"}
 	ErrSamePassword      = &BadRequestError{"old and new password cannot be same"}
 	ErrForbidden         = &ForbiddenError{"forbidden"}
+	ErrPasswordRequired  = &BadRequestError{"enter your current password to continue"}
+	ErrAccountCleanup    = &BadGatewayError{"could not remove all of your data from AI Core; nothing was deleted. Try again shortly"}
 
 	// Session
 	ErrInvalidSession    = &BadRequestError{"invalid session"}
@@ -38,6 +40,7 @@ var (
 	// IngestionJob
 	ErrIngestionJobNotFound = &NotFoundError{"ingestion job not found"}
 	ErrDuplicateIngestJob   = &ConflictError{"identical content already ingested in this session"}
+	ErrJobStillRunning      = &ConflictError{"this job is still running; delete it once it finishes"}
 
 	// Upload ingestion
 	ErrInvalidUpload    = &BadRequestError{"invalid upload: session_id and at least one file are required"}

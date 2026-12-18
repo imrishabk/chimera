@@ -217,3 +217,5 @@ func TestSessionLifecycleHandlersEnforceOwnership(t *testing.T) {
 		})
 	}
 }
+
+func (m *mockChatService) DeleteAccount(context.Context, uuid.UUID) error { return nil }

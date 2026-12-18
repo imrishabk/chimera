@@ -55,6 +55,7 @@ func Configure(svc *service.Services, handlers *handler.Handlers) chi.Router {
 			r.Use(jsonOnly)
 			r.Method(http.MethodGet, "/me", handler.AppHandler(handlers.Auth.Me))
 			r.Method(http.MethodPut, "/{userId}", handler.AppHandler(handlers.Auth.UpdateUser))
+			r.Method(http.MethodDelete, "/{userId}", handler.AppHandler(handlers.Auth.DeleteUser))
 			// Refresh is rate limited per IP and per authenticated user.
 			r.With(limitAuthIP, limitAuthUser).Method(http.MethodPost, "/refresh", handler.AppHandler(handlers.Auth.Refresh))
 			r.Method(http.MethodPost, "/logout", handler.AppHandler(handlers.Auth.Logout))
@@ -91,6 +92,7 @@ func Configure(svc *service.Services, handlers *handler.Handlers) chi.Router {
 			r.With(limitIngest).Method(http.MethodPost, "/upload", handler.AppHandler(handlers.Ingest.Upload))
 			r.With(limitIngest, jsonOnly).Method(http.MethodPost, "/fetch", handler.AppHandler(handlers.Ingest.FetchURLs))
 			r.Method(http.MethodGet, "/{jobId}", handler.AppHandler(handlers.Ingest.Get))
+			r.Method(http.MethodDelete, "/{jobId}", handler.AppHandler(handlers.Ingest.Delete))
 			r.Method(http.MethodGet, "/list/{sessionId}", handler.AppHandler(handlers.Ingest.List))
 		} else {
 			r.With(jsonOnly).Method(http.MethodPost, "/", handler.AppHandler(func(w http.ResponseWriter, r *http.Request) error {

@@ -156,3 +156,6 @@ func (routeChatService) DeleteSession(context.Context, uuid.UUID, uuid.UUID) err
 func (routeChatService) ListDocuments(context.Context, uuid.UUID, uuid.UUID) ([]model.SessionDocument, error) {
 	return []model.SessionDocument{}, nil
 }
+
+func (routeAuthService) VerifyPassword(context.Context, uuid.UUID, string) error { return nil }
+func (routeChatService) DeleteAccount(context.Context, uuid.UUID) error          { return nil }

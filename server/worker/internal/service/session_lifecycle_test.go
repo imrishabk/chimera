@@ -11,6 +11,7 @@ import (
 	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
 	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
 	"github.com/imrishabk/chimera/services/worker/internal/model"
+	"github.com/imrishabk/chimera/services/worker/internal/repo"
 )
 
 type fakeLifecycle struct {
@@ -110,5 +111,47 @@ func TestSessionTitleFrom(t *testing.T) {
 	long := SessionTitleFrom(strings.Repeat("word ", 40))
 	if r := []rune(long); len(r) > 60 || !strings.HasSuffix(long, "…") {
 		t.Fatalf("title not truncated: %q", long)
+	}
+}
+
+type fakeUserRepo struct {
+	repo.UserRepository
+	deleted []uuid.UUID
+}
+
+func (f *fakeUserRepo) DeleteUser(_ context.Context, id uuid.UUID) error {
+	f.deleted = append(f.deleted, id)
+	return nil
+}
+
+func TestDeleteAccountCascades(t *testing.T) {
+	svc, repoSessions, lc, owner, sid := lifecycleFixture()
+	other := uuid.New()
+	repoSessions.sessions[other] = &model.Session{ID: other, UserID: owner}
+	users := &fakeUserRepo{}
+	svc.user = users
+
+	if err := svc.DeleteAccount(context.Background(), owner); err != nil {
+		t.Fatalf("delete account: %v", err)
+	}
+	if len(lc.deleted) != 2 {
+		t.Fatalf("every session's AI Core data must be deleted, got %v (first %s)", lc.deleted, sid)
+	}
+	if len(users.deleted) != 1 || users.deleted[0] != owner {
+		t.Fatalf("user row not deleted: %v", users.deleted)
+	}
+}
+
+func TestDeleteAccountAbortsOnAICoreFailure(t *testing.T) {
+	svc, _, lc, owner, _ := lifecycleFixture()
+	lc.deleteErr = errors.New("down")
+	users := &fakeUserRepo{}
+	svc.user = users
+
+	if err := svc.DeleteAccount(context.Background(), owner); !errors.Is(err, appErrs.ErrAccountCleanup) {
+		t.Fatalf("want ErrAccountCleanup, got %v", err)
+	}
+	if len(users.deleted) != 0 {
+		t.Fatal("the user must survive a failed cleanup so it can be retried")
 	}
 }

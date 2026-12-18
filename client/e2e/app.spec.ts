@@ -107,3 +107,48 @@ test('shows the server message for a failed sign in', async ({ page }) => {
   await page.getByTestId('login-submit').click();
   await expect(page.getByTestId('login-error')).toBeVisible();
 });
+
+test('delete an ingest job, edit the profile, delete the account', async ({ page }) => {
+  test.setTimeout(120_000);
+  const username = `e2e_d${Date.now().toString(36)}`;
+  await register(page, username);
+
+  await page.getByTestId('new-session').first().click();
+  await expect(page.getByTestId('chat-empty')).toBeVisible();
+  await page.goto('/dashboard');
+  await page.getByTestId('file-input').setInputFiles(sampleFile());
+  await page.getByTestId('upload-submit').click();
+  await expect(page.getByTestId('job-status').first()).toHaveText('Completed', { timeout: 30_000 });
+
+  // Deleting the job removes it from the ledger and its passages from search.
+  await page.getByTestId('job-row').first().getByRole('button').first().click();
+  await page.getByTestId('delete-job').click();
+  await page.getByTestId('confirm-delete-job').click();
+  await expect(page.getByTestId('jobs-empty')).toBeVisible();
+  await page.goto('/query');
+  await page.getByTestId('query-input').fill('Who is Ottoline?');
+  await page.getByTestId('query-submit').click();
+  await expect(page.getByTestId('query-answer')).toContainText('No passages matched');
+
+  // Profile edits no longer require password fields.
+  await page.goto('/settings');
+  const email = page.getByLabel('Email');
+  await email.fill(`${username}+new@example.com`);
+  await page.getByRole('button', { name: 'Save profile' }).click();
+  await expect(page.getByText('Profile saved.')).toBeVisible();
+
+  // Account deletion needs the password and signs the user out.
+  await page.getByTestId('delete-account').click();
+  await page.getByTestId('delete-account-password').fill('wrong-password');
+  await page.getByTestId('confirm-delete-account').click();
+  await expect(page.getByTestId('delete-account-dialog').getByRole('alert')).toBeVisible();
+  await page.getByTestId('delete-account-password').fill(password);
+  await page.getByTestId('confirm-delete-account').click();
+  await page.waitForURL('**/register');
+
+  await page.goto('/login');
+  await page.getByTestId('login-username').fill(username);
+  await page.getByTestId('login-password').fill(password);
+  await page.getByTestId('login-submit').click();
+  await expect(page.getByTestId('login-error')).toBeVisible();
+});

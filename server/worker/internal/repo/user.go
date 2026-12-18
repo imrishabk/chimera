@@ -20,6 +20,8 @@ type UserRepository interface {
 	FetchUser(ctx context.Context, id uuid.UUID) (*model.User, error)
 	FetchUserByUsername(ctx context.Context, username string) (*model.User, error)
 	FetchUserByEmail(ctx context.Context, email string) (*model.User, error)
+	// DeleteUser removes the user; sessions, ingest jobs and tokens cascade.
+	DeleteUser(ctx context.Context, id uuid.UUID) error
 }
 
 type userRepository struct {
@@ -186,4 +188,15 @@ func (db *userRepository) FetchUserByEmail(ctx context.Context, email string) (*
 		return nil, &appErrs.DatabaseError{Operation: "FetchUserByUsername", Err: err}
 	}
 	return &u, nil
+}
+
+func (db *userRepository) DeleteUser(ctx context.Context, id uuid.UUID) error {
+	tag, err := db.pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
+	if err != nil {
+		return &appErrs.DatabaseError{Operation: "DeleteUser", Err: err}
+	}
+	if tag.RowsAffected() == 0 {
+		return appErrs.ErrUserNotFound
+	}
+	return nil
 }

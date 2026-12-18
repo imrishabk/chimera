@@ -136,3 +136,23 @@ func (h *IngestHandler) List(w http.ResponseWriter, r *http.Request) error {
 	}
 	return writeJSONData(w, http.StatusOK, jobs)
 }
+
+// Delete removes a finished ingest job and its vectors (DELETE /ingestion/{jobId}).
+func (h *IngestHandler) Delete(w http.ResponseWriter, r *http.Request) error {
+	if h.job == nil {
+		return appErrs.ErrIngestionSeviceUnavailable
+	}
+	userID, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
+	}
+	jobID, err := uuid.Parse(chi.URLParam(r, "jobId"))
+	if err != nil {
+		return appErrs.ErrInvalidJobParam
+	}
+	if err := h.job.DeleteJob(r.Context(), userID, jobID); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}

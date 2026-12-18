@@ -35,6 +35,10 @@ type ChatService interface {
 	// that fails so the delete can be retried without orphaning vectors.
 	DeleteSession(c context.Context, userID, sessionID uuid.UUID) error
 	ListDocuments(c context.Context, userID, sessionID uuid.UUID) ([]model.SessionDocument, error)
+	// DeleteAccount removes all of a user's AI Core data, then the user row
+	// (which cascades sessions, jobs and tokens). Nothing is deleted from the
+	// worker database unless every AI Core cleanup succeeded.
+	DeleteAccount(c context.Context, userID uuid.UUID) error
 }
 
 // sessionLifecycleClient is the slice of the AI Core client lifecycle needs.
@@ -271,4 +275,34 @@ func (s *chatService) ListDocuments(c context.Context, userID, sessionID uuid.UU
 		})
 	}
 	return docs, nil
+}
+
+func (s *chatService) DeleteAccount(c context.Context, userID uuid.UUID) error {
+	if userID == uuid.Nil {
+		return appErrs.ErrInvalidUser
+	}
+	ids, err := s.session.ListSessionIDsByUser(c, userID)
+	if err != nil {
+		return err
+	}
+	if len(ids) > 0 && s.lifecycle == nil {
+		return appErrs.ErrAICoreUnavailable
+	}
+	failures := 0
+	for _, sid := range ids {
+		resp, err := s.lifecycle.DeleteSessionData(c, sid.String())
+		if err != nil || (resp != nil && !resp.GetSuccess()) {
+			failures++
+			log.Warn("account delete: session cleanup failed", "session_id", sid.String(), "error", err)
+		}
+	}
+	if failures > 0 {
+		log.Warn("account delete: aborted", "user_id", userID.String(), "failed_sessions", failures, "sessions", len(ids))
+		return appErrs.ErrAccountCleanup
+	}
+	if err := s.user.DeleteUser(c, userID); err != nil {
+		return err
+	}
+	log.Info("account delete: completed", "user_id", userID.String(), "sessions", len(ids))
+	return nil
 }

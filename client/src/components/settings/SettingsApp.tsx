@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { isApiError, toUserMessage } from '@/lib/api';
-import { logout, logoutAll, updateProfile } from '@/lib/auth';
+import { deleteAccount, logout, logoutAll, updateProfile } from '@/lib/auth';
 import { formatDate } from '@/lib/format';
 import { fieldErrors, passwordFormSchema, profileFormSchema } from '@/lib/schemas';
 import { RequireAuth } from '../auth/RequireAuth';
@@ -239,6 +239,86 @@ function SessionsSection() {
   );
 }
 
+function DeleteAccountSection() {
+  const uid = useId();
+  const [open, setOpen] = useState(false);
+  const [password, setPassword] = useState('');
+  const [errors, setErrors] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
+
+  const close = (): void => {
+    setOpen(false);
+    setPassword('');
+    setErrors([]);
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault();
+    if (!password) {
+      setErrors(['Enter your current password to continue.']);
+      return;
+    }
+    setDeleting(true);
+    setErrors([]);
+    try {
+      await deleteAccount(password);
+    } catch (error) {
+      setErrors(serverMessages(error));
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <section className="section" id="delete-account" aria-labelledby={`${uid}-title`}>
+      <div className="section__head">
+        <h2 className="section__title" id={`${uid}-title`}>
+          Delete account
+        </h2>
+      </div>
+      <p className="muted" style={{ maxWidth: '60ch', marginBottom: 12 }}>
+        Removes your account, every session and conversation, and every ingested document from
+        search. This cannot be undone.
+      </p>
+      <Button variant="danger" onClick={() => setOpen(true)} data-testid="delete-account">
+        Delete account
+      </Button>
+      <Dialog open={open} onClose={close} title="Delete your account?" testId="delete-account-dialog">
+        <form className="stack gap-4" onSubmit={submit} noValidate>
+          <p>Everything in Chimera that belongs to you is deleted for good.</p>
+          <Field id={`${uid}-password`} label="Current password">
+            <TextInput
+              id={`${uid}-password`}
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              data-testid="delete-account-password"
+            />
+          </Field>
+          {errors.length > 0 ? (
+            <ul className="error-list" role="alert">
+              {errors.map((message) => (
+                <li key={message}>{message}</li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="form-actions">
+            <Button
+              type="submit"
+              variant="danger"
+              loading={deleting}
+              data-testid="confirm-delete-account"
+            >
+              Delete everything
+            </Button>
+            <Button onClick={close}>Keep my account</Button>
+          </div>
+        </form>
+      </Dialog>
+    </section>
+  );
+}
+
 function Settings() {
   const auth = useAuth();
   return (
@@ -258,11 +338,13 @@ function Settings() {
           <ProfileSection />
           <PasswordSection />
           <SessionsSection />
+          <DeleteAccountSection />
         </div>
         <nav className="settings-nav" aria-label="Settings sections">
           <a href="#profile">Profile</a>
           <a href="#password">Password</a>
           <a href="#sign-out">Sign out</a>
+          <a href="#delete-account">Delete account</a>
         </nav>
       </div>
     </div>

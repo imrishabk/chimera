@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/imrishabk/chimera/services/worker/internal/config"
 	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
 	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
 	"github.com/imrishabk/chimera/services/worker/internal/ingest"
@@ -166,5 +167,37 @@ func TestIngestGetMissingJobIsNotFound(t *testing.T) {
 	AppHandler(h.Get).ServeHTTP(w, req)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("want 404 got %d", w.Code)
+	}
+}
+
+func (m *mockIngestJob) DeleteJob(_ context.Context, uid, id uuid.UUID) error {
+	if uid != testUserA {
+		return appErrs.ErrIngestionJobNotFound
+	}
+	return nil
+}
+
+func TestIngestDeleteJob(t *testing.T) {
+	h := NewIngestJobHandlerWithConfig(&mockIngestJob{}, &mockRAG{}, &mockChatService{}, config.DefaultIngestConfig())
+	jobID := uuid.New().String()
+	cases := []struct {
+		name string
+		user uuid.UUID
+		id   string
+		want int
+	}{
+		{"owner", testUserA, jobID, http.StatusNoContent},
+		{"other user", testUserB, jobID, http.StatusNotFound},
+		{"bad id", testUserA, "nope", http.StatusBadRequest},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := withChiParam(authed(httptest.NewRequest(http.MethodDelete, "/ingestion/"+tc.id, nil), tc.user), "jobId", tc.id)
+			w := httptest.NewRecorder()
+			AppHandler(h.Delete).ServeHTTP(w, req)
+			if w.Code != tc.want {
+				t.Fatalf("want %d got %d: %s", tc.want, w.Code, w.Body.String())
+			}
+		})
 	}
 }

@@ -26,6 +26,8 @@ type AuthService interface {
 	// CleanupExpiredSessions deletes sessions that expired more than the
 	// retention window (currently 7 days) ago. It is safe to call concurrently.
 	CleanupExpiredSessions(c context.Context) (int64, error)
+	// VerifyPassword re-checks the caller's password before destructive actions.
+	VerifyPassword(c context.Context, userID uuid.UUID, password string) error
 }
 
 // expiredSessionCleaner is implemented by the Postgres user-session
@@ -88,7 +90,9 @@ func (s *authService) UpdateUser(c context.Context, userID uuid.UUID, r *model.U
 	if err != nil {
 		return nil, err
 	}
-	if !util.VerifyPassword(r.OldPassword, u.PasswordHash) {
+	// The current password is required to set a new one. Username and email
+	// changes are allowed for the authenticated owner without it.
+	if r.NewPassword != "" && !util.VerifyPassword(r.OldPassword, u.PasswordHash) {
 		return nil, appErrs.ErrIncorrectPassword
 	}
 	var passwordHash string
@@ -215,4 +219,15 @@ func RunSessionCleanup(ctx context.Context, svc AuthService, interval time.Durat
 			run()
 		}
 	}
+}
+
+func (s *authService) VerifyPassword(c context.Context, userID uuid.UUID, password string) error {
+	u, err := s.user.FetchUser(c, userID)
+	if err != nil {
+		return err
+	}
+	if !util.VerifyPassword(password, u.PasswordHash) {
+		return appErrs.ErrIncorrectPassword
+	}
+	return nil
 }

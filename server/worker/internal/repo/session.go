@@ -22,6 +22,8 @@ type SessionRepository interface {
 	SetTitleIfEmpty(ctx context.Context, id uuid.UUID, title string) error
 	Touch(ctx context.Context, id uuid.UUID) error
 	DeleteSession(ctx context.Context, id uuid.UUID) error
+	// ListSessionIDsByUser returns every session ID the user owns (unpaged).
+	ListSessionIDsByUser(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error)
 }
 
 const sessionColumns = "id, user_id, title, created_at, updated_at"
@@ -155,4 +157,24 @@ func (db *sessionRepository) DeleteSession(ctx context.Context, id uuid.UUID) er
 		return appErrs.ErrSessionNotFound
 	}
 	return nil
+}
+
+func (db *sessionRepository) ListSessionIDsByUser(ctx context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := db.pool.Query(ctx, `SELECT id FROM sessions WHERE user_id = $1`, userID)
+	if err != nil {
+		return nil, &appErrs.DatabaseError{Operation: "ListSessionIDsByUser", Err: err}
+	}
+	defer rows.Close()
+	ids := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, &appErrs.DatabaseError{Operation: "ListSessionIDsByUser", Err: err}
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, &appErrs.DatabaseError{Operation: "ListSessionIDsByUser", Err: err}
+	}
+	return ids, nil
 }

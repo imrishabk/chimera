@@ -1,4 +1,4 @@
-import { api, ApiError, isApiError } from './api';
+import { api, ApiError, isApiError, request } from './api';
 import { endpoints } from './endpoints';
 import { navigateTo, safeNext } from './navigation';
 import { userSchema, type User } from './schemas';
@@ -258,4 +258,19 @@ export async function updateProfile(input: ProfileUpdate): Promise<User> {
 /** Used by the guard and by public-only pages. */
 export function postLoginTarget(rawNext: string | null | undefined): string {
   return safeNext(rawNext, '/chat');
+}
+
+/** Permanently delete the account and all its data. Requires the current password. */
+export async function deleteAccount(password: string): Promise<void> {
+  const current = snapshot.user;
+  if (!current?.id) {
+    throw new ApiError('Your account id is unavailable. Sign in again and retry.', { status: 401 });
+  }
+  await request<void>(
+    endpoints.deleteUser(current.id),
+    { method: 'DELETE', body: JSON.stringify({ password }) },
+    { skipAuthRedirect: true },
+  );
+  clearLocalSession();
+  navigateTo('/register');
 }

@@ -72,7 +72,7 @@ function Dashboard() {
                 {jobs.error}
               </p>
             ) : null}
-            <JobLedger jobs={jobs.jobs} loading={jobs.loading} />
+            <JobLedger jobs={jobs.jobs} loading={jobs.loading} onChanged={jobs.refresh} />
           </section>
         </>
       )}

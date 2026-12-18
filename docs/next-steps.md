@@ -66,27 +66,41 @@ lists what changed and what is still open.
   uses `contextlib.aclosing`.
 - The e2e compose overlay disables rate limits, as CI does. The Playwright
   suite passes 16/16 (`--repeat-each 8`) against the Docker stack.
+- **Job and account lifecycle (spec 04 §6.2–6.3):** jobs record the AI Core
+  `doc_ids` they write (migration `20261218000000_ingest_job_doc_ids.sql`).
+  `DELETE /ingestion/{jobId}` removes a finished job's vectors, then its row,
+  and refuses running jobs with 409. `DELETE /auth/{userId}` needs the
+  current password, clears every session in AI Core, and only then deletes
+  the user (cascade). Both keep the rows if AI Core fails, so a retry is safe.
+  The UI has Delete job in the job drawer and Delete account in Settings.
+- **Fixed:** Settings → Save profile always failed. The handler compared two
+  empty password fields ("old and new password cannot be same"), and the
+  service demanded the current password even for username/email edits.
+- **Fixed:** an empty job list serialised as `null` instead of `[]`. JSON
+  ingest without `doc_id`s (or pasted `content`) now gets UUIDs instead of
+  being rejected by AI Core.
+- A third Playwright test covers job deletion, a profile edit, and account
+  deletion. A database check after the runs found no orphaned vectors or
+  chat history.
 
 ## Left to do
 
 Highest value first.
 
-1. **Job and user lifecycle (spec 04 §6.2–6.5):** record `doc_ids` per ingest
-   job, add `DELETE /ingestion/{jobId}` (the `DeleteDocuments` RPC already
-   exists), add `DELETE /auth/{userId}` with full cascade, and clean up
-   temp-file retention.
-2. **Observability (spec 05):** worker `/ready` (DB + AI Core) and Prometheus
+1. **Observability (spec 05):** worker `/ready` (DB + AI Core) and Prometheus
    `/metrics`. Structured access logs with request IDs on the worker.
-3. **API contract (spec 07):** update `docs/openapi.yaml` for the new session
+2. **API contract (spec 07):** update `docs/openapi.yaml` for the new session
    routes and the SSE event schema. Rename the Go module from
    `services/worker` to `server/worker` (API-03). Decide on `/api/v1`.
-4. **Agents and automation (spec 10):** not started.
-5. **Smaller items:**
+3. **Agents and automation (spec 10):** not started.
+4. **Smaller items:**
    - Regenerate/stop: a "truncate last turn" endpoint so Retry doesn't
      duplicate the user turn in stored history.
    - The client shows raw document metadata keys in the sources panel. It
      could also deep-link a citation to the document once a viewer exists.
    - Rate limits are in-memory per instance (Redis for multi-instance).
+   - Temp-file retention sweep for staged uploads that outlive a crash
+     (spec 04 LIFE-05). Request handlers already clean up after themselves.
    - Load and security test suites (spec 09: TEST-04/05), and coverage gates.
    - Add ESLint/Prettier (or Biome) to the client; `make lint` falls back to
      `astro check`.

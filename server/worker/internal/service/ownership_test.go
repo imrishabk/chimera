@@ -35,6 +35,15 @@ func (f *fakeSessionRepo) SetTitleIfEmpty(_ context.Context, id uuid.UUID, title
 	return nil
 }
 func (f *fakeSessionRepo) Touch(context.Context, uuid.UUID) error { return nil }
+func (f *fakeSessionRepo) ListSessionIDsByUser(_ context.Context, userID uuid.UUID) ([]uuid.UUID, error) {
+	ids := []uuid.UUID{}
+	for id, s := range f.sessions {
+		if s.UserID == userID {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
+}
 func (f *fakeSessionRepo) DeleteSession(_ context.Context, id uuid.UUID) error {
 	f.deleted = append(f.deleted, id)
 	delete(f.sessions, id)

@@ -21,6 +21,9 @@ type IngestJobRepository interface {
 	// FindBySessionChecksum returns the latest non-failed job for identical
 	// content, or ErrIngestionJobNotFound. Used for idempotent re-ingest.
 	FindBySessionChecksum(ctx context.Context, sessionID uuid.UUID, checksum string) (*model.IngestJob, error)
+	// SetDocIDs records the AI Core document IDs a job writes.
+	SetDocIDs(ctx context.Context, id uuid.UUID, docIDs []string) error
+	Delete(ctx context.Context, id uuid.UUID) error
 }
 
 type ingestJobRepository struct {
@@ -31,7 +34,7 @@ func NewIngestJobRepository(p *pgxpool.Pool) IngestJobRepository {
 	return &ingestJobRepository{pool: p}
 }
 
-const ingestJobColumns = `id, session_id, user_id, status, source, source_type, doc_count, error, file_name, mime_type, file_size, checksum, created_at, updated_at`
+const ingestJobColumns = `id, session_id, user_id, status, source, source_type, doc_count, error, file_name, mime_type, file_size, checksum, doc_ids, created_at, updated_at`
 
 func scanIngestJob(row pgx.Row) (*model.IngestJob, error) {
 	var j model.IngestJob
@@ -48,6 +51,7 @@ func scanIngestJob(row pgx.Row) (*model.IngestJob, error) {
 		&j.MimeType,
 		&j.FileSize,
 		&j.Checksum,
+		&j.DocIDs,
 		&j.CreatedAt,
 		&j.UpdatedAt,
 	); err != nil {
@@ -99,16 +103,17 @@ func (r *ingestJobRepository) ListBySession(ctx context.Context, sessionID uuid.
 	query := `SELECT ` + ingestJobColumns + ` FROM ingest_jobs WHERE session_id = $1 ORDER BY created_at DESC LIMIT $2 OFFSET $3`
 	rows, err := r.pool.Query(ctx, query, sessionID, limit, offset)
 	if err != nil {
-		return nil, err
+		return nil, &appErrs.DatabaseError{Operation: "IngestionJob: ListBySession", Err: err}
 	}
 	defer rows.Close()
-	var jobs []model.IngestJob
+	// Non-nil so an empty session serialises as [] rather than null.
+	jobs := []model.IngestJob{}
 	for rows.Next() {
-		var j model.IngestJob
-		if err := rows.Scan(&j.ID, &j.SessionID, &j.UserID, &j.Status, &j.Source, &j.SourceType, &j.DocCount, &j.Error, &j.FileName, &j.MimeType, &j.FileSize, &j.Checksum, &j.CreatedAt, &j.UpdatedAt); err != nil {
-			return nil, err
+		j, err := scanIngestJob(rows)
+		if err != nil {
+			return nil, &appErrs.DatabaseError{Operation: "IngestionJob: ListBySession", Err: err}
 		}
-		jobs = append(jobs, j)
+		jobs = append(jobs, *j)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, &appErrs.DatabaseError{Operation: "IngestionJob: ListBySession", Err: err}
@@ -123,7 +128,7 @@ func (r *ingestJobRepository) UpdateStatus(ctx context.Context, id uuid.UUID, st
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, appErrs.ErrIngestionJobNotFound
 		}
-		return nil, &appErrs.DatabaseError{Operation: "IngestionJob: UpdateStatus"}
+		return nil, &appErrs.DatabaseError{Operation: "IngestionJob: UpdateStatus", Err: err}
 	}
 	return j, nil
 }
@@ -143,4 +148,25 @@ func (r *ingestJobRepository) FindBySessionChecksum(ctx context.Context, session
 		return nil, &appErrs.DatabaseError{Operation: "IngestionJob: FindBySessionChecksum", Err: err}
 	}
 	return j, nil
+}
+
+func (r *ingestJobRepository) SetDocIDs(ctx context.Context, id uuid.UUID, docIDs []string) error {
+	if docIDs == nil {
+		docIDs = []string{}
+	}
+	if _, err := r.pool.Exec(ctx, `UPDATE ingest_jobs SET doc_ids = $2 WHERE id = $1`, id, docIDs); err != nil {
+		return &appErrs.DatabaseError{Operation: "IngestionJob: SetDocIDs", Err: err}
+	}
+	return nil
+}
+
+func (r *ingestJobRepository) Delete(ctx context.Context, id uuid.UUID) error {
+	tag, err := r.pool.Exec(ctx, `DELETE FROM ingest_jobs WHERE id = $1`, id)
+	if err != nil {
+		return &appErrs.DatabaseError{Operation: "IngestionJob: Delete", Err: err}
+	}
+	if tag.RowsAffected() == 0 {
+		return appErrs.ErrIngestionJobNotFound
+	}
+	return nil
 }
