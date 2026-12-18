@@ -74,6 +74,8 @@ tags:
     description: JSON push, multipart upload, URL fetch, and job tracking.
   - name: Query
     description: One-shot retrieval-augmented question answering.
+  - name: Agents
+    description: Research and digest runs, report artifacts, and schedules.
   - name: Operations
     description: Health, readiness, and Prometheus metrics.
 
@@ -887,6 +889,342 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /runs:
+    post:
+      operationId: startRun
+      tags: [Agents]
+      summary: Start a research or digest run
+      description: |
+        Starts an agent run over a session's documents. Returns 202 with the
+        queued run; follow progress with `GET /runs/{runId}/events`. At most
+        two runs execute at once per worker; more return 503.
+      x-status: current
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRunRequest'
+      responses:
+        '202':
+          description: Run accepted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: {type: boolean, const: true}
+                  data:
+                    $ref: '#/components/schemas/Run'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    get:
+      operationId: listRuns
+      tags: [Agents]
+      summary: List runs
+      x-status: current
+      parameters:
+        - name: session_id
+          in: query
+          required: false
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Runs, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success: {type: boolean, const: true}
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Run'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /runs/{runId}:
+    parameters:
+      - $ref: '#/components/parameters/RunIdPath'
+    get:
+      operationId: getRun
+      tags: [Agents]
+      summary: Get a run with its recorded steps
+      x-status: current
+      responses:
+        '200':
+          description: Run and steps.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: {type: boolean, const: true}
+                  data:
+                    $ref: '#/components/schemas/Run'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /runs/{runId}/cancel:
+    parameters:
+      - $ref: '#/components/parameters/RunIdPath'
+    post:
+      operationId: cancelRun
+      tags: [Agents]
+      summary: Cancel a queued or running run
+      x-status: current
+      responses:
+        '200':
+          description: Cancellation requested; the run ends as `cancelled`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: {type: boolean, const: true}
+                  data:
+                    $ref: '#/components/schemas/Run'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
+  /runs/{runId}/events:
+    parameters:
+      - $ref: '#/components/parameters/RunIdPath'
+    get:
+      operationId: streamRunEvents
+      tags: [Agents]
+      summary: Stream run steps (SSE)
+      description: |
+        Replays recorded steps, then streams new ones as `event: step` frames
+        (data is a RunStep). Ends with `event: end` carrying
+        `{"status","error","artifact_id"}`. Pass `after=<seq>` to resume.
+        Step kinds: `plan`, `tool_call`, `draft`, `critique`, `artifact`,
+        `done`, `error`. Clients must ignore unknown kinds.
+      x-status: current
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema: {type: integer, minimum: 0}
+      responses:
+        '200':
+          description: Server-sent events.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /artifacts:
+    get:
+      operationId: listArtifacts
+      tags: [Agents]
+      summary: List report artifacts (without content)
+      x-status: current
+      parameters:
+        - name: session_id
+          in: query
+          required: false
+          schema: {type: string, format: uuid}
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Artifact summaries, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success: {type: boolean, const: true}
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Artifact'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /artifacts/{artifactId}:
+    parameters:
+      - $ref: '#/components/parameters/ArtifactIdPath'
+    get:
+      operationId: getArtifact
+      tags: [Agents]
+      summary: Get a report with its sources
+      x-status: current
+      responses:
+        '200':
+          description: Artifact including Markdown content and cited sources.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: {type: boolean, const: true}
+                  data:
+                    $ref: '#/components/schemas/Artifact'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteArtifact
+      tags: [Agents]
+      summary: Delete a report
+      description: Idempotent; an already-deleted or foreign artifact returns 204.
+      x-status: current
+      responses:
+        '204':
+          description: Deleted, or already gone.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /schedules:
+    post:
+      operationId: createSchedule
+      tags: [Agents]
+      summary: Schedule recurring runs
+      description: |
+        Standard 5-field cron (or descriptors like `@daily`) evaluated in
+        `timezone` (IANA, default UTC). Schedules may fire at most once every
+        15 minutes. After 3 consecutive failures a schedule is disabled.
+        Firings missed by more than an hour (worker down) are skipped.
+      x-status: current
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateScheduleRequest'
+      responses:
+        '201':
+          description: Schedule created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: {type: boolean, const: true}
+                  data:
+                    $ref: '#/components/schemas/Schedule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    get:
+      operationId: listSchedules
+      tags: [Agents]
+      summary: List schedules
+      description: The caller's schedules, newest first.
+      x-status: current
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200':
+          description: Schedules, newest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success: {type: boolean, const: true}
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Schedule'
+                  meta:
+                    $ref: '#/components/schemas/PaginationMeta'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /schedules/{scheduleId}:
+    parameters:
+      - $ref: '#/components/parameters/ScheduleIdPath'
+    patch:
+      operationId: updateSchedule
+      tags: [Agents]
+      summary: Enable, disable or edit a schedule
+      description: Re-enabling resets the failure count.
+      x-status: current
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateScheduleRequest'
+      responses:
+        '200':
+          description: Updated schedule.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success: {type: boolean, const: true}
+                  data:
+                    $ref: '#/components/schemas/Schedule'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      operationId: deleteSchedule
+      tags: [Agents]
+      summary: Delete a schedule
+      description: Idempotent; an already-deleted or foreign schedule returns 204.
+      x-status: current
+      responses:
+        '204':
+          description: Deleted, or already gone.
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
   /query:
     post:
       operationId: queryRag
@@ -1080,6 +1418,30 @@ components:
       schema:
         type: string
         format: uuid
+    RunIdPath:
+      name: runId
+      in: path
+      required: true
+      description: Run UUID.
+      schema:
+        type: string
+        format: uuid
+    ArtifactIdPath:
+      name: artifactId
+      in: path
+      required: true
+      description: Artifact UUID.
+      schema:
+        type: string
+        format: uuid
+    ScheduleIdPath:
+      name: scheduleId
+      in: path
+      required: true
+      description: Schedule UUID.
+      schema:
+        type: string
+        format: uuid
     SessionIdPath:
       name: sessionId
       in: path
@@ -1261,6 +1623,102 @@ components:
                 error: ['ingestion queue full, try again later']
 
   schemas:
+    Run:
+      type: object
+      required: [id, user_id, session_id, kind, status, input, error, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        user_id: {type: string, format: uuid}
+        session_id: {type: string, format: uuid}
+        schedule_id: {type: string, format: uuid}
+        kind: {type: string, enum: [research, digest]}
+        status: {type: string, enum: [queued, running, completed, failed, cancelled]}
+        input: {type: string}
+        error: {type: string}
+        artifact_id: {type: string, format: uuid}
+        started_at: {type: string, format: date-time}
+        finished_at: {type: string, format: date-time}
+        created_at: {type: string, format: date-time}
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/RunStep'
+    RunStep:
+      type: object
+      required: [seq, kind]
+      properties:
+        seq: {type: integer}
+        kind: {type: string, description: "plan | tool_call | draft | critique | artifact | done | error"}
+        name: {type: string}
+        content: {type: string}
+        metadata:
+          type: object
+          additionalProperties: {type: string}
+        created_at: {type: string, format: date-time}
+    Artifact:
+      type: object
+      required: [id, session_id, user_id, kind, title, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        run_id: {type: string, format: uuid}
+        session_id: {type: string, format: uuid}
+        user_id: {type: string, format: uuid}
+        kind: {type: string, enum: [report, digest]}
+        title: {type: string}
+        content: {type: string, description: "Markdown with [Source N] citations (omitted in lists)."}
+        sources:
+          type: array
+          description: Cited sources, numbered to match the citations (omitted in lists).
+          items:
+            type: object
+            properties:
+              index: {type: integer}
+              content: {type: string}
+              score: {type: number}
+              metadata:
+                type: object
+                additionalProperties: {type: string}
+        created_at: {type: string, format: date-time}
+    Schedule:
+      type: object
+      required: [id, session_id, kind, input, cron, timezone, enabled]
+      properties:
+        id: {type: string, format: uuid}
+        user_id: {type: string, format: uuid}
+        session_id: {type: string, format: uuid}
+        kind: {type: string, enum: [research, digest]}
+        input: {type: string}
+        cron: {type: string}
+        timezone: {type: string}
+        enabled: {type: boolean}
+        consecutive_failures: {type: integer}
+        next_run_at: {type: string, format: date-time}
+        last_run_at: {type: string, format: date-time}
+        last_status: {type: string}
+        created_at: {type: string, format: date-time}
+    CreateRunRequest:
+      type: object
+      required: [session_id, input]
+      properties:
+        session_id: {type: string, format: uuid}
+        kind: {type: string, enum: [research, digest], default: research}
+        input: {type: string, maxLength: 2000}
+    CreateScheduleRequest:
+      type: object
+      required: [session_id, input, cron]
+      properties:
+        session_id: {type: string, format: uuid}
+        kind: {type: string, enum: [research, digest], default: digest}
+        input: {type: string, maxLength: 2000}
+        cron: {type: string, examples: ["0 8 * * 1-5", "@daily"]}
+        timezone: {type: string, default: UTC}
+    UpdateScheduleRequest:
+      type: object
+      properties:
+        enabled: {type: boolean}
+        cron: {type: string}
+        timezone: {type: string}
+        input: {type: string, maxLength: 2000}
     APIResponse:
       type: object
       description: Base success envelope. Concrete responses narrow `data`.

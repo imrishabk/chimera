@@ -60,6 +60,7 @@ func registeredRoutes(t *testing.T) map[string]bool {
 	h.Ingest = handler.NewIngestJobHandler(nil, nil, routeChatService{})
 	h.Query = handler.NewQueryHandler(nil, routeChatService{})
 	h.Ready = handler.NewReadyHandler(false)
+	h.Agent = handler.NewAgentHandler(nil)
 	r := Configure(svc, h)
 
 	routes := map[string]bool{}

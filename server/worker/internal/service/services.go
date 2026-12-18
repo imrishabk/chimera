@@ -12,6 +12,8 @@ type Services struct {
 	Chat      ChatService
 	RAG       RAGService
 	IngestJob IngestJobService
+	// Agent is set by main, which owns the AI Core client and scheduler.
+	Agent AgentService
 }
 
 func NewServices(repos *repo.Repositories) *Services {

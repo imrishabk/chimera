@@ -20,6 +20,7 @@ type Handlers struct {
 	Query   *QueryHandler
 	// Ready is wired by main, which owns the DB pool and AI Core client.
 	Ready *ReadyHandler
+	Agent *AgentHandler
 }
 
 func NewHandlers(svc *service.Services) *Handlers {
@@ -27,6 +28,9 @@ func NewHandlers(svc *service.Services) *Handlers {
 		Auth:    NewAuthHandler(svc.Auth, svc.Chat),
 		Session: NewSessionHandler(svc.Chat),
 		Chat:    NewChatHandler(svc.Chat),
+	}
+	if svc.Agent != nil {
+		h.Agent = NewAgentHandler(svc.Agent)
 	}
 	if svc.RAG != nil {
 		if svc.IngestJob != nil {

@@ -127,6 +127,27 @@ func Configure(svc *service.Services, handlers *handler.Handlers) chi.Router {
 		}
 	})
 
+	// Agents (spec 10): runs, artifacts, schedules. Owner-scoped.
+	if handlers.Agent != nil {
+		a := handlers.Agent
+		limitRuns := limitChat // starting a run is LLM-heavy, like chat
+		r.Group(func(r chi.Router) {
+			r.Use(authMiddleware)
+			r.With(limitRuns, jsonOnly).Method(http.MethodPost, "/runs", handler.AppHandler(a.StartRun))
+			r.Method(http.MethodGet, "/runs", handler.AppHandler(a.ListRuns))
+			r.Method(http.MethodGet, "/runs/{runId}", handler.AppHandler(a.GetRun))
+			r.With(jsonOnly).Method(http.MethodPost, "/runs/{runId}/cancel", handler.AppHandler(a.CancelRun))
+			r.Method(http.MethodGet, "/runs/{runId}/events", handler.AppHandler(a.Events))
+			r.Method(http.MethodGet, "/artifacts", handler.AppHandler(a.ListArtifacts))
+			r.Method(http.MethodGet, "/artifacts/{artifactId}", handler.AppHandler(a.GetArtifact))
+			r.Method(http.MethodDelete, "/artifacts/{artifactId}", handler.AppHandler(a.DeleteArtifact))
+			r.With(jsonOnly).Method(http.MethodPost, "/schedules", handler.AppHandler(a.CreateSchedule))
+			r.Method(http.MethodGet, "/schedules", handler.AppHandler(a.ListSchedules))
+			r.With(jsonOnly).Method(http.MethodPatch, "/schedules/{scheduleId}", handler.AppHandler(a.UpdateSchedule))
+			r.Method(http.MethodDelete, "/schedules/{scheduleId}", handler.AppHandler(a.DeleteSchedule))
+		})
+	}
+
 	// Readiness (public, cheap to call): DB + AI Core.
 	if handlers.Ready != nil {
 		r.Method(http.MethodGet, "/ready", handlers.Ready)

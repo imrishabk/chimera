@@ -39,6 +39,16 @@ var (
 	ErrInvalidJobParam            = &BadRequestError{"invalid job parameter"}
 	ErrIngestionSeviceUnavailable = &ServiceUnavailableError{"ingestion job tracking not available"}
 
+	// Agents (spec 10)
+	ErrRunNotFound      = &NotFoundError{"run not found"}
+	ErrArtifactNotFound = &NotFoundError{"artifact not found"}
+	ErrScheduleNotFound = &NotFoundError{"schedule not found"}
+	ErrRunFinished      = &ConflictError{"this run has already finished"}
+	ErrInvalidCron      = &BadRequestError{"cron must be a standard 5-field expression (e.g. \"0 8 * * 1-5\") at most once per 15 minutes"}
+	ErrInvalidTimezone  = &BadRequestError{"unknown timezone; use an IANA name such as Europe/London"}
+	ErrRunQueueFull     = &ServiceUnavailableError{"too many research runs in progress; try again shortly"}
+	ErrAgentsDisabled   = &ServiceUnavailableError{"research runs are unavailable: AI Core is not connected"}
+
 	// IngestionJob
 	ErrIngestionJobNotFound = &NotFoundError{"ingestion job not found"}
 	ErrDuplicateIngestJob   = &ConflictError{"identical content already ingested in this session"}

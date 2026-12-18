@@ -123,6 +123,11 @@ func (c *Client) ListDocuments(ctx context.Context, sessionID string) (*aicorepb
 	return c.client.ListDocuments(ctx, &aicorepb.ListDocumentsRequest{SessionId: sessionID})
 }
 
+// RunAgentStream starts an agent run in AI Core; cancelling ctx cancels it.
+func (c *Client) RunAgentStream(ctx context.Context, req *aicorepb.RunAgentRequest) (aicorepb.AIService_RunAgentStreamClient, error) {
+	return c.client.RunAgentStream(ctx, req)
+}
+
 func (c *Client) GetChatHistory(ctx context.Context, sessionID string) (*aicorepb.ChatHistoryResponse, error) {
 	req := &aicorepb.ChatHistoryRequest{
 		SessionId: sessionID,

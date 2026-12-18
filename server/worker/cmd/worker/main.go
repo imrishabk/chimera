@@ -94,6 +94,17 @@ func initializeServer(pool *pgxpool.Pool, grpcClient *grpcclient.Client) *http.S
 		services.RAG = rag
 		services.IngestJob = service.NewIngestJobService(repositories.IngestJob, rag)
 	}
+	// Agents (spec 10). A nil client keeps the routes up (history stays
+	// readable) while new runs report that AI Core is unavailable.
+	var agentClient service.AgentClient
+	if grpcClient != nil {
+		agentClient = grpcClient
+	}
+	agents := service.NewAgentService(repositories.Agent, services.Chat, agentClient)
+	services.Agent = agents
+	agents.RecoverInterrupted(context.Background())
+	// The scheduler lives for the process lifetime, like session cleanup.
+	go agents.RunScheduler(context.Background(), 30*time.Second)
 
 	handlers := handler.NewHandlers(services)
 	handlers.Ready = handler.NewReadyHandler(!isProduction(), readinessChecks(pool, grpcClient)...)

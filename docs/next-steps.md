@@ -110,12 +110,39 @@ lists what changed and what is still open.
   the router, enforced by `internal/routes/contract_test.go`, and passes
   Spectral.
 
+- **Agents backend (spec 10, AGENT-01..05 minus web search):** AI Core
+  `RunAgentStream` runs planner → `rag_search` per sub-question →
+  writer → critic (at most one revision) and emits a cited Markdown
+  artifact. Budgets (sub-questions, tool calls, time), cancellation, a
+  deterministic citation check, and an SSRF-guarded `fetch_url` that is off
+  by default and only fetches URLs from the user's request (never from
+  document text). The worker stores runs, steps, artifacts and schedules
+  (migration `20261219000000_agent_runs.sql`), runs at most two at once,
+  marks runs interrupted by a restart as failed, streams steps over SSE
+  with replay/resume, and runs cron schedules (timezones, minimum 15 min,
+  `FOR UPDATE SKIP LOCKED` claiming, skip firings missed by over an hour,
+  disable after 3 consecutive failures). All routes are owner-scoped and
+  in `docs/openapi.yaml`. v1 uses fixed `research`/`digest` templates
+  instead of an `agents` table.
+
 ## Left to do
 
 Highest value first.
 
-1. **Agents and automation (spec 10):** not started.
+1. **Agents UI (spec 10 §11).** The backend is done and verified by unit
+   tests (see below); the client has no Research page yet. Build: start a
+   run (session + question), a live step timeline from
+   `GET /api/v1/runs/{id}/events` (reuse `SSEParser`), cancel, the report
+   reader (`GET /artifacts/{id}`, Markdown + `[Source N]` chips mapped to
+   `sources`), and a schedules list (create, enable/disable, delete). Then
+   add a Playwright test, and run the agent flow end to end on the compose
+   stack (the fake model in `tools/fake_openai.py` needs a planner/critic
+   branch: answer `ROLE: planner` with `{"subquestions": [...]}` and
+   `ROLE: critic` with `{"ok": true, "issues": []}`).
 2. **Smaller items:**
+   - Agents: digest mode re-researches the topic; it does not yet limit
+     itself to documents added since the last run. Web search tool and
+     cost/token display (AGENT-05) are not built.
    - Regenerate/stop: a "truncate last turn" endpoint so Retry doesn't
      duplicate the user turn in stored history.
    - The client shows raw document metadata keys in the sources panel. It

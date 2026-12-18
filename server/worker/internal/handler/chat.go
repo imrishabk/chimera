@@ -173,6 +173,12 @@ type sseWriter struct {
 	flusher http.Flusher
 }
 
+func (s *sseWriter) flush() {
+	if s.flusher != nil {
+		s.flusher.Flush()
+	}
+}
+
 func newSSEWriter(w http.ResponseWriter) *sseWriter {
 	flusher, _ := w.(http.Flusher)
 	return &sseWriter{w: w, flusher: flusher}
