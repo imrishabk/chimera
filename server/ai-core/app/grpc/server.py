@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 
 import structlog
@@ -147,17 +148,22 @@ class AIServiceServicer(ai_core_pb2_grpc.AIServiceServicer):
 
         # Batch small provider tokens so we emit a steady stream of frames:
         # content frames (done=False) during generation, then one terminal
-        # done=True frame. The terminal frame and history persist live
-        # outside the loop — the previous code had them indented inside it,
-        # which ended the stream after the first buffered token.
+        # done=True frame.
         per_chunk = max(1, self.settings.stream_tokens_per_chunk or 1)
         buffer: list[str] = []
         parts: list[str] = []
+        persisted = False
 
         def take_batch() -> str:
             text = "".join(buffer)
             buffer.clear()
             return text
+
+        async def persist_reply() -> None:
+            try:
+                await self._add_message(session_id, [AIMessage(content="".join(parts))])
+            except Exception:
+                logger.warning("Failed to persist streamed reply", session_id=session_id)
 
         try:
             async for chunk in astream_with_fallback(prompt, primary=self.llm):
@@ -179,19 +185,25 @@ class AIServiceServicer(ai_core_pb2_grpc.AIServiceServicer):
                     message=ai_core_pb2.Message(role="assistant", content=rest),
                     done=False,
                 )
+            # Persist before the terminal frame: callers close the stream as
+            # soon as they see done=True and may read history immediately.
+            if parts:
+                await persist_reply()
+            persisted = True
             yield ai_core_pb2.ChatResponse(
                 session_id=session_id,
                 message=ai_core_pb2.Message(role="assistant", content=""),
                 done=True,
             )
         finally:
-            # Persist the reply (or its partial prefix on disconnect) so
-            # history stays complete for follow-up turns.
-            if parts:
+            # On disconnect or error mid-answer, keep the partial reply so
+            # history stays complete for follow-up turns. Shielded because
+            # the generator is usually being cancelled at this point.
+            if parts and not persisted:
                 try:
-                    await self._add_message(session_id, [AIMessage(content="".join(parts))])
-                except Exception:
-                    logger.warning("Failed to persist streamed reply", session_id=session_id)
+                    await asyncio.shield(persist_reply())
+                except asyncio.CancelledError:
+                    logger.warning("Partial reply persistence cancelled", session_id=session_id)
 
     @handle_grpc_errors
     async def GetChatHistory(

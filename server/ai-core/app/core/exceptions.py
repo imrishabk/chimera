@@ -1,5 +1,6 @@
 import inspect
 from collections.abc import Callable
+from contextlib import aclosing
 from functools import wraps
 
 import grpc
@@ -51,8 +52,12 @@ def handle_grpc_errors(method: Callable) -> Callable:
         @wraps(method)
         async def stream_wrapper(self, request, context: grpc.aio.ServicerContext):
             try:
-                async for item in method(self, request, context):
-                    yield item
+                # aclosing: when the client disconnects, close the handler
+                # deterministically so its finally blocks (e.g. persisting a
+                # partial reply) run now, not at garbage collection.
+                async with aclosing(method(self, request, context)) as stream:
+                    async for item in stream:
+                        yield item
             except AIServiceError as e:
                 _set_error(context, e.grpc_code, str(e))
                 logger.warning(

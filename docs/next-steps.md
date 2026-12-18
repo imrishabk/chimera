@@ -56,31 +56,32 @@ lists what changed and what is still open.
   workflow runs compose with `docker-compose.e2e.yml`, which swaps the model
   provider for a deterministic stub (`server/ai-core/tools/fake_openai.py`).
 
+### Follow-up (2026-12-18)
+- Fixed a race in AI Core `ChatStream`: the reply was saved only after the
+  terminal `done` frame. A client that reloads right after an answer could
+  find the question in history without the answer. It's now saved before
+  `done`.
+- Fixed lost partial replies on disconnect: the gRPC error wrapper never
+  closed the inner stream, so the handler's `finally` didn't run. It now
+  uses `contextlib.aclosing`.
+- The e2e compose overlay disables rate limits, as CI does. The Playwright
+  suite passes 16/16 (`--repeat-each 8`) against the Docker stack.
+
 ## Left to do
 
 Highest value first.
 
-1. **Fix the last compose E2E failure.** Locally, `docker compose -f
-   docker-compose.yml -f docker-compose.e2e.yml up --build` brings every
-   service up healthy. Against the nginx image, Playwright passes sign-in and
-   the main flow through upload, grounded answer, citation and auto-title. It
-   then fails at `e2e/app.spec.ts:78`: after `page.reload()` the assistant
-   message is not found. The same spec passes in full against `astro dev`, so
-   suspect something specific to the production build or nginx. Possible
-   causes: the deep link `/chat?session=…` on reload, caching, or the order in
-   which history and auth load. Start from the Playwright trace
-   (`--trace on`).
-2. **Job and user lifecycle (spec 04 §6.2–6.5):** record `doc_ids` per ingest
+1. **Job and user lifecycle (spec 04 §6.2–6.5):** record `doc_ids` per ingest
    job, add `DELETE /ingestion/{jobId}` (the `DeleteDocuments` RPC already
    exists), add `DELETE /auth/{userId}` with full cascade, and clean up
    temp-file retention.
-3. **Observability (spec 05):** worker `/ready` (DB + AI Core) and Prometheus
+2. **Observability (spec 05):** worker `/ready` (DB + AI Core) and Prometheus
    `/metrics`. Structured access logs with request IDs on the worker.
-4. **API contract (spec 07):** update `docs/openapi.yaml` for the new session
+3. **API contract (spec 07):** update `docs/openapi.yaml` for the new session
    routes and the SSE event schema. Rename the Go module from
    `services/worker` to `server/worker` (API-03). Decide on `/api/v1`.
-5. **Agents and automation (spec 10):** not started.
-6. **Smaller items:**
+4. **Agents and automation (spec 10):** not started.
+5. **Smaller items:**
    - Regenerate/stop: a "truncate last turn" endpoint so Retry doesn't
      duplicate the user turn in stored history.
    - The client shows raw document metadata keys in the sources panel. It

@@ -159,3 +159,25 @@ def test_grounded_messages_merges_system_prompts():
 def test_grounded_messages_without_sources_says_so():
     messages = grounded_messages([HumanMessage(content="q")], Grounding())
     assert "do not cover it" in messages[0].content
+
+
+async def test_reply_is_persisted_before_done_frame(fake_context):
+    servicer, history = make_servicer(FakeStore(), RecordingLLM(chunks=["full ", "answer"]))
+
+    async for frame in servicer.ChatStream(request(use_rag=False), fake_context):
+        if frame.done:
+            # The caller may read history the moment it sees done=True.
+            assert history.messages["s1"][-1].content == "full answer"
+            break
+
+
+async def test_partial_reply_is_persisted_on_disconnect(fake_context):
+    servicer, history = make_servicer(FakeStore(), RecordingLLM(chunks=["one ", "two ", "three"]))
+    servicer.settings.stream_tokens_per_chunk = 1
+    stream = servicer.ChatStream(request(use_rag=False), fake_context)
+
+    first = await stream.__anext__()
+    assert first.message.content == "one "
+    await stream.aclose()  # client went away mid-answer
+
+    assert history.messages["s1"][-1].content == "one "

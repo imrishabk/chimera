@@ -32,3 +32,8 @@ services:
     depends_on:
       fake-llm:
         condition: service_healthy
+
+  # Repeated register/login from one IP would trip the auth limiter.
+  worker:
+    environment:
+      RATE_LIMIT_ENABLED: "false"
