@@ -2,3 +2,9 @@ version: v2
 lint:
   use:
     - DEFAULT
+  # The contract predates buf's per-RPC message naming. Renaming messages
+  # would break every client, so these two naming rules are exempt.
+  except:
+    - RPC_REQUEST_STANDARD_NAME
+    - RPC_RESPONSE_STANDARD_NAME
+    - RPC_REQUEST_RESPONSE_UNIQUE

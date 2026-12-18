@@ -129,6 +129,14 @@ lists what changed and what is still open.
 
 Highest value first.
 
+0. **Make CI green.** The `go` job now runs golangci-lint v2 (built with the
+   job's Go), which reports 38 findings, mostly in older code: 17 unused
+   constants/functions (e.g. `internal/repo/errors.go`), 15 unchecked errors
+   and 6 staticcheck notes. Run
+   `go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest && golangci-lint run ./...`
+   in `server/worker` and fix them. The Python stub step, `buf lint` and the
+   Trivy action were fixed on 2026-12-19. Merge PR #10 once CI is green.
+
 1. **Agents UI (spec 10 §11).** The backend is done and verified by unit
    tests (see below); the client has no Research page yet. Build: start a
    run (session + question), a live step timeline from
