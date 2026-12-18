@@ -6,6 +6,8 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
+
+	"github.com/imrishabk/chimera/services/worker/internal/reqctx"
 )
 
 func TestMetadataAuthHeaderKey(t *testing.T) {
@@ -59,5 +61,21 @@ func TestStreamAuthInterceptorAddsBearerSecret(t *testing.T) {
 	values := got.Get(MetadataAuthHeader)
 	if len(values) != 1 || values[0] != "Bearer stream-secret" {
 		t.Fatalf("authorization metadata = %v", values)
+	}
+}
+
+func TestObserveInterceptorForwardsRequestID(t *testing.T) {
+	ctx := reqctx.With(context.Background(), &reqctx.Info{ID: "req-42"})
+	var got []string
+	invoker := func(ctx context.Context, _ string, _, _ any, _ *grpc.ClientConn, _ ...grpc.CallOption) error {
+		md, _ := metadata.FromOutgoingContext(ctx)
+		got = md.Get("x-request-id")
+		return nil
+	}
+	if err := observeUnaryInterceptor()(ctx, "/ai_core.v1.AIService/Health", nil, nil, nil, invoker); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "req-42" {
+		t.Fatalf("x-request-id metadata = %v", got)
 	}
 }

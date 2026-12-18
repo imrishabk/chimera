@@ -5,11 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	"charm.land/log/v2"
-	"github.com/google/uuid"
-
 	"github.com/imrishabk/chimera/services/worker/internal/auth"
 	"github.com/imrishabk/chimera/services/worker/internal/model"
+	"github.com/imrishabk/chimera/services/worker/internal/reqctx"
 )
 
 type TokenValidator interface {
@@ -56,19 +54,10 @@ func AuthMiddlewareValidated(validator TokenValidator) func(http.Handler) http.H
 			// server after validation, so it is not client-trusted identity.
 			r.Header.Set("X-User-Token", token)
 
-			requestID := strings.TrimSpace(r.Header.Get("X-Request-Id"))
-			if requestID == "" {
-				requestID = uuid.NewString()
-				r.Header.Set("X-Request-Id", requestID)
-			}
-			w.Header().Set("X-Request-Id", requestID)
-
+			// The RequestID middleware owns correlation IDs and the access log
+			// reports the user; record identity for it (never the token).
+			reqctx.SetUserID(r.Context(), ses.UserID.String())
 			ctx := auth.WithSession(r.Context(), ses)
-			// Never log the token. Log identity and correlation data instead.
-			log.Info("Auth middleware passed",
-				"user_id", ses.UserID.String(),
-				"request_id", requestID,
-			)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}

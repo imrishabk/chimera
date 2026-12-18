@@ -38,6 +38,12 @@ func NewClient(addr string) (*Client, error) {
 			grpc.MaxCallSendMsgSize(maxMessageBytes),
 		),
 	}
+	// Observability first: request-ID propagation and call metrics apply
+	// to every call, authenticated or not.
+	opts = append(opts,
+		grpc.WithChainUnaryInterceptor(observeUnaryInterceptor()),
+		grpc.WithChainStreamInterceptor(observeStreamInterceptor()),
+	)
 	if secret != "" {
 		opts = append(opts,
 			grpc.WithChainUnaryInterceptor(authUnaryInterceptor(secret)),

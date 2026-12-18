@@ -16,6 +16,7 @@ import (
 
 	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
 	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
+	"github.com/imrishabk/chimera/services/worker/internal/metrics"
 	"github.com/imrishabk/chimera/services/worker/internal/model"
 	"github.com/imrishabk/chimera/services/worker/internal/service"
 	appValidator "github.com/imrishabk/chimera/services/worker/internal/validator"
@@ -99,6 +100,9 @@ func (h *ChatHandler) Stream(w http.ResponseWriter, r *http.Request) error {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
+	metrics.ChatStreamsActive.Inc()
+	defer metrics.ChatStreamsActive.Dec()
+
 	sse := newSSEWriter(w)
 	sessionID := req.SessionID.String()
 	metaSent := false
@@ -155,6 +159,9 @@ func (h *ChatHandler) Stream(w http.ResponseWriter, r *http.Request) error {
 		}
 		if resp.GetDone() {
 			sse.event("done", map[string]interface{}{"done": true, "session_id": sessionID})
+			// AI Core ends the stream right after done; reading the EOF
+			// completes the RPC cleanly (and lets the client record it).
+			_, _ = stream.Recv()
 			return nil
 		}
 	}

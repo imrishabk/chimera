@@ -17,6 +17,8 @@ type Handlers struct {
 	Chat    *ChatHandler
 	Ingest  *IngestHandler
 	Query   *QueryHandler
+	// Ready is wired by main, which owns the DB pool and AI Core client.
+	Ready *ReadyHandler
 }
 
 func NewHandlers(svc *service.Services) *Handlers {

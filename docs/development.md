@@ -281,8 +281,35 @@ curl -N -X POST http://localhost:8000/api/chat/stream \
 - Worker uses `charm.land/log/v2` to stderr. In Compose:
   `docker compose logs -f worker`.
 - AI Core uses `structlog`. `docker compose logs -f ai-core`.
-- Auth middleware logs `user_id`, never the token. Do not add token, password,
-  prompt, or file-content logging.
+- Every request gets an `X-Request-Id` (a safe client-supplied value is kept,
+  otherwise one is generated). It is echoed on the response, forwarded to AI
+  Core as `x-request-id` gRPC metadata, and appears in both services' logs, so
+  one ID follows a request end to end:
+  `docker compose logs worker ai-core | grep <request-id>`.
+- The worker writes one access-log line per request: method, chi route
+  pattern (never the raw path or query string), status, duration, bytes,
+  request ID, user ID and remote IP. 5xx logs at error, other 4xx at warn,
+  401/404 at debug. Successful `/api/health`, `/api/ready` and `/metrics`
+  calls are not logged.
+- Panics are recovered into a generic 500 with the stack logged under the
+  request ID; the panic value never reaches the client.
+- Never log tokens, passwords, prompts or file content.
+
+### Health, readiness and metrics
+
+```bash
+curl localhost:8000/api/health             # liveness: the process is up
+curl localhost:8000/api/ready              # readiness: DB + AI Core (503 if not)
+curl "localhost:8000/api/ready?verbose=1"  # error detail (not in production)
+curl localhost:8000/metrics                # Prometheus (add the bearer token if METRICS_TOKEN is set)
+```
+
+Docker health checks probe liveness, so an AI Core outage takes the worker
+out of rotation via `/api/ready` without restarting it. Useful series:
+`chimera_http_requests_total`, `chimera_http_request_duration_seconds`,
+`chimera_grpc_requests_total{method,code}`, `chimera_ingest_jobs_total{status}`,
+`chimera_ingest_queue_depth` and `chimera_chat_streams_active`. Labels never
+include user, session or job IDs.
 
 ### Database inspection
 

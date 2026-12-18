@@ -83,17 +83,28 @@ lists what changed and what is still open.
   deletion. A database check after the runs found no orphaned vectors or
   chat history.
 
+- **Observability (spec 05, OPS-01–03):** `X-Request-Id` on every request
+  (safe client values kept, others replaced), forwarded to AI Core as
+  `x-request-id` and present in both services' logs. One structured access
+  log per request (route pattern, status, duration, user ID; never query
+  strings or tokens), panic recovery to a generic 500, `/api/ready` (DB +
+  AI Core, 503 on failure), and Prometheus `/metrics` on the worker root
+  (not proxied by nginx; `METRICS_TOKEN` bearer optional). Metrics cover
+  HTTP, gRPC calls including streams, the ingest queue, job transitions and
+  durations, and active chat streams.
+- **Fixed:** every failed sign-in (unknown user or wrong password) returned
+  500 "internal server error". It's now 401 "invalid username or password",
+  with a dummy bcrypt check so timing doesn't reveal which usernames exist.
+
 ## Left to do
 
 Highest value first.
 
-1. **Observability (spec 05):** worker `/ready` (DB + AI Core) and Prometheus
-   `/metrics`. Structured access logs with request IDs on the worker.
-2. **API contract (spec 07):** update `docs/openapi.yaml` for the new session
+1. **API contract (spec 07):** update `docs/openapi.yaml` for the new session
    routes and the SSE event schema. Rename the Go module from
    `services/worker` to `server/worker` (API-03). Decide on `/api/v1`.
-3. **Agents and automation (spec 10):** not started.
-4. **Smaller items:**
+2. **Agents and automation (spec 10):** not started.
+3. **Smaller items:**
    - Regenerate/stop: a "truncate last turn" endpoint so Retry doesn't
      duplicate the user turn in stored history.
    - The client shows raw document metadata keys in the sources panel. It
@@ -101,6 +112,10 @@ Highest value first.
    - Rate limits are in-memory per instance (Redis for multi-instance).
    - Temp-file retention sweep for staged uploads that outlive a crash
      (spec 04 LIFE-05). Request handlers already clean up after themselves.
+   - Observability extras: AI Core's own Prometheus metrics, and an optional
+     compose profile with Prometheus and Grafana plus a starter dashboard.
+     Startup config validation (OPS-04) and draining in-flight ingest jobs
+     on shutdown.
    - Load and security test suites (spec 09: TEST-04/05), and coverage gates.
    - Add ESLint/Prettier (or Biome) to the client; `make lint` falls back to
      `astro check`.

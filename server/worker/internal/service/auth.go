@@ -2,7 +2,8 @@ package service
 
 import (
 	"context"
-	"fmt"
+	"errors"
+	"sync"
 	"time"
 
 	"charm.land/log/v2"
@@ -49,10 +50,16 @@ func NewAuthService(userRepo repo.UserRepository, sessionRepo repo.UserSessionRe
 func (s *authService) LoginUser(c context.Context, r *model.LoginRequest) (string, error) {
 	u, err := s.user.FetchUserByUsername(c, r.Username)
 	if err != nil {
-		return "", fmt.Errorf("invalid Username or Password")
+		if !errors.Is(err, appErrs.ErrUserNotFound) {
+			return "", err // database trouble is a 500, not a bad login
+		}
+		// Spend the same bcrypt time as a real check so response timing does
+		// not reveal which usernames exist.
+		util.VerifyPassword(r.Password, dummyPasswordHash())
+		return "", appErrs.ErrInvalidCredentials
 	}
 	if !util.VerifyPassword(r.Password, u.PasswordHash) {
-		return "", fmt.Errorf("invalid Username or Password")
+		return "", appErrs.ErrInvalidCredentials
 	}
 	token, err := util.CreateUserSession()
 	if err != nil {
@@ -230,4 +237,21 @@ func (s *authService) VerifyPassword(c context.Context, userID uuid.UUID, passwo
 		return appErrs.ErrIncorrectPassword
 	}
 	return nil
+}
+
+var (
+	dummyHashOnce sync.Once
+	dummyHash     string
+)
+
+// dummyPasswordHash is a bcrypt hash of a random value, computed once, used
+// to equalise login timing for unknown usernames.
+func dummyPasswordHash() string {
+	dummyHashOnce.Do(func() {
+		h, err := util.HashPassword(uuid.NewString())
+		if err == nil {
+			dummyHash = h
+		}
+	})
+	return dummyHash
 }

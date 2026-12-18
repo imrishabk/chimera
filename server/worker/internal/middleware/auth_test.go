@@ -70,7 +70,9 @@ func TestAuthMiddlewarePutsSessionInContext(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer token-abc")
 	req.Header.Set("X-User-Id", uuid.NewString())
 	w := httptest.NewRecorder()
-	AuthMiddlewareValidated(validator)(next).ServeHTTP(w, req)
+	// Request IDs come from the RequestID middleware; auth records the user
+	// on the shared request record for the access log.
+	RequestID(AuthMiddlewareValidated(validator)(next)).ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)
 	}
@@ -102,10 +104,12 @@ func TestAuthMiddlewareDoesNotLogToken(t *testing.T) {
 	token := "super-secret-token-value"
 	validator := &fakeValidator{ses: &model.UserSession{UserID: uuid.New()}}
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	// The full production chain: the access log reports user_id, and no
+	// layer may log the token.
+	req := httptest.NewRequest(http.MethodGet, "/?token="+token, nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
-	AuthMiddlewareValidated(validator)(next).ServeHTTP(w, req)
+	RequestID(Observe(AuthMiddlewareValidated(validator)(next))).ServeHTTP(w, req)
 
 	out := buf.String()
 	if strings.Contains(out, token) || strings.Contains(out, "token_prefix") {

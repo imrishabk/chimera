@@ -30,10 +30,10 @@ and **TypeScript**.
 | AuthZ hardening | ✅ Current (working tree) | Identity from token, session/job ownership, rate limits, body caps, security headers |
 | Docker Compose | ✅ Current (working tree) | `docker compose up` runs db, worker/AI Core migrations, AI Core, worker, client |
 | AI Core migrations | ✅ Current (working tree) | Versioned `server/ai-core/migrations/` + startup dimension check |
-| Client app | 🚧 In progress | Astro starter plus API/auth/SSE hooks; no UI pages yet |
-| RAG-grounded chat | 🚧 Planned | `/query` retrieves; `/chat` does not yet retrieve or stream sources |
-| Session/document lifecycle | 🚧 Planned | No PATCH/DELETE, document list, or cascade delete yet |
-| Observability | 🚧 Partial | AI Core gRPC health + request IDs/logs; worker `/ready` and `/metrics` missing |
+| Client app | ✅ Current | Auth, chat desk with citations, ingestion dashboard, query, settings |
+| RAG-grounded chat | ✅ Current | Chat retrieves session evidence and streams sources (`meta` SSE event) |
+| Session/document lifecycle | ✅ Current | Rename/delete sessions, list documents, delete jobs and accounts with cascade |
+| Observability | ✅ Current | Request IDs end to end, access logs, `/api/ready`, Prometheus `/metrics` |
 | CI workflows | ✅ Current (working tree) | `.github/workflows/{ci,e2e,release}.yml` |
 | Agents & automation | 🚧 Planned | Product vision only |
 
@@ -214,14 +214,14 @@ canonical `/api/v1` prefix.
 | POST | `/auth/logout/all` | bearer | Revoke all tokens | current |
 | GET | `/auth/me` | bearer | Current user profile | current |
 | PUT | `/auth/{userId}` | bearer (self) | Update profile/password | current |
-| DELETE | `/auth/{userId}` | bearer (self) | Delete account + cascade | planned |
+| DELETE | `/auth/{userId}` | bearer (self) | Delete account + cascade (password required) | current |
 | POST | `/session` | bearer | Create a session | current |
 | GET | `/session/list` | bearer | List sessions | current |
 | GET | `/session/list/{userId}` | bearer (self) | Deprecated list form | deprecated |
 | GET | `/session/{sessionId}` | bearer (owner) | Get a session | current |
-| PATCH | `/session/{sessionId}` | bearer (owner) | Rename a session | planned |
-| DELETE | `/session/{sessionId}` | bearer (owner) | Delete session + cascade | planned |
-| GET | `/session/{sessionId}/documents` | bearer (owner) | List documents | planned |
+| PATCH | `/session/{sessionId}` | bearer (owner) | Rename a session | current |
+| DELETE | `/session/{sessionId}` | bearer (owner) | Delete session + cascade | current |
+| GET | `/session/{sessionId}/documents` | bearer (owner) | List documents | current |
 | GET | `/chat?session_id=` | bearer (owner) | Chat history | current |
 | POST | `/chat` | bearer (owner) | Send a message | current |
 | POST | `/chat/stream` | bearer (owner) | SSE token stream | current |
@@ -230,11 +230,11 @@ canonical `/api/v1` prefix.
 | POST | `/ingestion/fetch` | bearer (owner) | Fetch and ingest URLs | current |
 | GET | `/ingestion/{jobId}` | bearer (owner) | Poll an ingest job | current |
 | GET | `/ingestion/list/{sessionId}` | bearer (owner) | List session jobs | current |
-| DELETE | `/ingestion/{jobId}` | bearer (owner) | Delete job + vectors | planned |
+| DELETE | `/ingestion/{jobId}` | bearer (owner) | Delete job + vectors | current |
 | POST | `/query` | bearer (owner) | One-shot RAG query | current |
 | GET | `/health` | public | Liveness | current |
-| GET | `/ready` | public | Readiness (DB + AI Core) | planned |
-| GET | `/metrics` | restricted | Prometheus metrics | planned |
+| GET | `/ready` | public | Readiness (DB + AI Core); `?verbose=1` outside production | current |
+| GET | `/metrics` (worker root, not under `/api`) | `METRICS_TOKEN` bearer if set | Prometheus metrics | current |
 
 ### Authentication
 

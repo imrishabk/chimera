@@ -16,10 +16,12 @@ var (
 	ErrDuplicateEmail    = &ConflictError{"email already registered"}
 	ErrDuplicateUser     = &ConflictError{"user with that login already exists"}
 	ErrIncorrectPassword = &UnauthorizedError{"incorrect password"}
-	ErrSamePassword      = &BadRequestError{"old and new password cannot be same"}
-	ErrForbidden         = &ForbiddenError{"forbidden"}
-	ErrPasswordRequired  = &BadRequestError{"enter your current password to continue"}
-	ErrAccountCleanup    = &BadGatewayError{"could not remove all of your data from AI Core; nothing was deleted. Try again shortly"}
+	// Deliberately identical for unknown users and wrong passwords.
+	ErrInvalidCredentials = &UnauthorizedError{"invalid username or password"}
+	ErrSamePassword       = &BadRequestError{"old and new password cannot be same"}
+	ErrForbidden          = &ForbiddenError{"forbidden"}
+	ErrPasswordRequired   = &BadRequestError{"enter your current password to continue"}
+	ErrAccountCleanup     = &BadGatewayError{"could not remove all of your data from AI Core; nothing was deleted. Try again shortly"}
 
 	// Session
 	ErrInvalidSession    = &BadRequestError{"invalid session"}

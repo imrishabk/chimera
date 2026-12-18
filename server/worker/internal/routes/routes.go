@@ -119,6 +119,11 @@ func Configure(svc *service.Services, handlers *handler.Handlers) chi.Router {
 		}
 	})
 
+	// Readiness (public, cheap to call): DB + AI Core.
+	if handlers.Ready != nil {
+		r.Method(http.MethodGet, "/ready", handlers.Ready)
+	}
+
 	// Health Route (public)
 	r.Method(http.MethodGet, "/health", handler.AppHandler(func(w http.ResponseWriter, r *http.Request) error {
 		w.WriteHeader(http.StatusOK)

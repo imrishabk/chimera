@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"net/http"
@@ -20,6 +21,7 @@ import (
 	"github.com/imrishabk/chimera/services/worker/internal/database"
 	grpcclient "github.com/imrishabk/chimera/services/worker/internal/grpc/client"
 	"github.com/imrishabk/chimera/services/worker/internal/handler"
+	"github.com/imrishabk/chimera/services/worker/internal/metrics"
 	"github.com/imrishabk/chimera/services/worker/internal/middleware"
 	"github.com/imrishabk/chimera/services/worker/internal/repo"
 	"github.com/imrishabk/chimera/services/worker/internal/routes"
@@ -94,8 +96,20 @@ func initializeServer(pool *pgxpool.Pool, grpcClient *grpcclient.Client) *http.S
 	}
 
 	handlers := handler.NewHandlers(services)
+	handlers.Ready = handler.NewReadyHandler(!isProduction(), readinessChecks(pool, grpcClient)...)
 
 	r := chi.NewRouter()
+	// Order matters: request ID first, then the access log/metrics, then
+	// panic recovery so a recovered 500 is still logged and counted.
+	r.Use(middleware.RequestID, middleware.Observe, middleware.Recover)
+
+	// Prometheus metrics live outside /api so the client's /api reverse proxy
+	// never exposes them. Set METRICS_TOKEN to require a bearer token.
+	metricsToken := os.Getenv("METRICS_TOKEN")
+	if metricsToken == "" && isProduction() {
+		log.Warn("METRICS_TOKEN is not set; /metrics is unauthenticated. Keep the worker port private.")
+	}
+	r.Method(http.MethodGet, "/metrics", metrics.Handler(metricsToken))
 
 	r.HandleFunc("/", defaultRoute)
 	r.Mount("/api", routes.Configure(services, handlers))
@@ -122,6 +136,44 @@ func initializeServer(pool *pgxpool.Pool, grpcClient *grpcclient.Client) *http.S
 	return srv
 }
 
+func isProduction() bool {
+	return strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "production")
+}
+
+// readinessChecks probes the dependencies a request needs: the database and
+// AI Core. AI Core being down makes the worker not ready, not dead.
+func readinessChecks(pool *pgxpool.Pool, grpcClient *grpcclient.Client) []handler.ReadinessCheck {
+	return []handler.ReadinessCheck{
+		{
+			Name:    "db",
+			Timeout: time.Second,
+			Fn: func(ctx context.Context) error {
+				if pool == nil {
+					return errors.New("database pool not initialised")
+				}
+				return pool.Ping(ctx)
+			},
+		},
+		{
+			Name:    "ai_core",
+			Timeout: 2 * time.Second,
+			Fn: func(ctx context.Context) error {
+				if grpcClient == nil {
+					return errors.New("AI Core client not configured")
+				}
+				resp, err := grpcClient.Health(ctx)
+				if err != nil {
+					return err
+				}
+				if resp.GetStatus() != "healthy" {
+					return fmt.Errorf("AI Core reports %q", resp.GetStatus())
+				}
+				return nil
+			},
+		},
+	}
+}
+
 // httpAddr returns the listen address for the HTTP server.
 // HTTP_ADDR defaults to :8000 for backwards compatibility.
 func httpAddr() string {
@@ -134,12 +186,11 @@ func httpAddr() string {
 // runHealthcheck performs a single liveness probe against the local worker.
 // It exists because the distroless runtime image has no curl or wget.
 //
-// TODO(OPS-02): switch the probe to /ready once spec 05 (health & readiness)
-// lands; /ready verifies the database and AI Core instead of just the process.
+// It deliberately probes liveness (/api/health), not readiness: an AI Core
+// outage should take the worker out of rotation via /api/ready, not restart
+// a healthy process.
 func runHealthcheck() int {
 	client := &http.Client{Timeout: 3 * time.Second}
-	// Liveness is moving to /health (spec 05). Until that lands, routes are
-	// mounted under /api, so /api/health is the current public probe.
 	urls := []string{healthcheckURL(), healthcheckURLForPath("/api/health")}
 
 	for _, url := range urls {
