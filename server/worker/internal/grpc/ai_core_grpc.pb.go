@@ -28,6 +28,7 @@ const (
 	AIService_DeleteSessionData_FullMethodName = "/ai_core.v1.AIService/DeleteSessionData"
 	AIService_DeleteDocuments_FullMethodName   = "/ai_core.v1.AIService/DeleteDocuments"
 	AIService_ListDocuments_FullMethodName     = "/ai_core.v1.AIService/ListDocuments"
+	AIService_RunAgentStream_FullMethodName    = "/ai_core.v1.AIService/RunAgentStream"
 )
 
 // AIServiceClient is the client API for AIService service.
@@ -44,6 +45,9 @@ type AIServiceClient interface {
 	DeleteSessionData(ctx context.Context, in *DeleteSessionDataRequest, opts ...grpc.CallOption) (*DeleteSessionDataResponse, error)
 	DeleteDocuments(ctx context.Context, in *DeleteDocumentsRequest, opts ...grpc.CallOption) (*DeleteDocumentsResponse, error)
 	ListDocuments(ctx context.Context, in *ListDocumentsRequest, opts ...grpc.CallOption) (*ListDocumentsResponse, error)
+	// Agents (spec 10). The worker owns run state; AI Core runs the loop and
+	// streams events. Cancelling the call cancels the run.
+	RunAgentStream(ctx context.Context, in *RunAgentRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[AgentEvent], error)
 }
 
 type aIServiceClient struct {
@@ -153,6 +157,25 @@ func (c *aIServiceClient) ListDocuments(ctx context.Context, in *ListDocumentsRe
 	return out, nil
 }
 
+func (c *aIServiceClient) RunAgentStream(ctx context.Context, in *RunAgentRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[AgentEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &AIService_ServiceDesc.Streams[1], AIService_RunAgentStream_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[RunAgentRequest, AgentEvent]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type AIService_RunAgentStreamClient = grpc.ServerStreamingClient[AgentEvent]
+
 // AIServiceServer is the server API for AIService service.
 // All implementations must embed UnimplementedAIServiceServer
 // for forward compatibility.
@@ -167,6 +190,9 @@ type AIServiceServer interface {
 	DeleteSessionData(context.Context, *DeleteSessionDataRequest) (*DeleteSessionDataResponse, error)
 	DeleteDocuments(context.Context, *DeleteDocumentsRequest) (*DeleteDocumentsResponse, error)
 	ListDocuments(context.Context, *ListDocumentsRequest) (*ListDocumentsResponse, error)
+	// Agents (spec 10). The worker owns run state; AI Core runs the loop and
+	// streams events. Cancelling the call cancels the run.
+	RunAgentStream(*RunAgentRequest, grpc.ServerStreamingServer[AgentEvent]) error
 	mustEmbedUnimplementedAIServiceServer()
 }
 
@@ -203,6 +229,9 @@ func (UnimplementedAIServiceServer) DeleteDocuments(context.Context, *DeleteDocu
 }
 func (UnimplementedAIServiceServer) ListDocuments(context.Context, *ListDocumentsRequest) (*ListDocumentsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListDocuments not implemented")
+}
+func (UnimplementedAIServiceServer) RunAgentStream(*RunAgentRequest, grpc.ServerStreamingServer[AgentEvent]) error {
+	return status.Error(codes.Unimplemented, "method RunAgentStream not implemented")
 }
 func (UnimplementedAIServiceServer) mustEmbedUnimplementedAIServiceServer() {}
 func (UnimplementedAIServiceServer) testEmbeddedByValue()                   {}
@@ -380,6 +409,17 @@ func _AIService_ListDocuments_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AIService_RunAgentStream_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(RunAgentRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(AIServiceServer).RunAgentStream(m, &grpc.GenericServerStream[RunAgentRequest, AgentEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type AIService_RunAgentStreamServer = grpc.ServerStreamingServer[AgentEvent]
+
 // AIService_ServiceDesc is the grpc.ServiceDesc for AIService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -424,6 +464,11 @@ var AIService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "ChatStream",
 			Handler:       _AIService_ChatStream_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "RunAgentStream",
+			Handler:       _AIService_RunAgentStream_Handler,
 			ServerStreams: true,
 		},
 	},

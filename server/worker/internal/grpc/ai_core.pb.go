@@ -1242,6 +1242,175 @@ func (x *ListDocumentsResponse) GetError() string {
 	return ""
 }
 
+type RunAgentRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RunId         string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Kind          string                 `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`                                                                               // "research" | "digest"
+	Input         string                 `protobuf:"bytes,4,opt,name=input,proto3" json:"input,omitempty"`                                                                             // the question or digest topic
+	Config        map[string]string      `protobuf:"bytes,5,rep,name=config,proto3" json:"config,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // budgets and flags, e.g. max_subquestions
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunAgentRequest) Reset() {
+	*x = RunAgentRequest{}
+	mi := &file_ai_core_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunAgentRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunAgentRequest) ProtoMessage() {}
+
+func (x *RunAgentRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_ai_core_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunAgentRequest.ProtoReflect.Descriptor instead.
+func (*RunAgentRequest) Descriptor() ([]byte, []int) {
+	return file_ai_core_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *RunAgentRequest) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *RunAgentRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *RunAgentRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *RunAgentRequest) GetInput() string {
+	if x != nil {
+		return x.Input
+	}
+	return ""
+}
+
+func (x *RunAgentRequest) GetConfig() map[string]string {
+	if x != nil {
+		return x.Config
+	}
+	return nil
+}
+
+type AgentEvent struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	RunId string                 `protobuf:"bytes,1,opt,name=run_id,json=runId,proto3" json:"run_id,omitempty"`
+	Seq   int32                  `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
+	// "plan" | "tool_call" | "draft" | "critique" | "artifact" | "done" | "error"
+	Kind          string            `protobuf:"bytes,3,opt,name=kind,proto3" json:"kind,omitempty"`
+	Name          string            `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	Content       string            `protobuf:"bytes,5,opt,name=content,proto3" json:"content,omitempty"`
+	Metadata      map[string]string `protobuf:"bytes,6,rep,name=metadata,proto3" json:"metadata,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Done          bool              `protobuf:"varint,7,opt,name=done,proto3" json:"done,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentEvent) Reset() {
+	*x = AgentEvent{}
+	mi := &file_ai_core_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentEvent) ProtoMessage() {}
+
+func (x *AgentEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_ai_core_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentEvent.ProtoReflect.Descriptor instead.
+func (*AgentEvent) Descriptor() ([]byte, []int) {
+	return file_ai_core_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *AgentEvent) GetRunId() string {
+	if x != nil {
+		return x.RunId
+	}
+	return ""
+}
+
+func (x *AgentEvent) GetSeq() int32 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
+func (x *AgentEvent) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *AgentEvent) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *AgentEvent) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *AgentEvent) GetMetadata() map[string]string {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+func (x *AgentEvent) GetDone() bool {
+	if x != nil {
+		return x.Done
+	}
+	return false
+}
+
 var File_ai_core_proto protoreflect.FileDescriptor
 
 const file_ai_core_proto_rawDesc = "" +
@@ -1358,7 +1527,29 @@ const file_ai_core_proto_rawDesc = "" +
 	"chunkCount\"h\n" +
 	"\x15ListDocumentsResponse\x129\n" +
 	"\tdocuments\x18\x01 \x03(\v2\x1b.ai_core.v1.DocumentSummaryR\tdocuments\x12\x14\n" +
-	"\x05error\x18\x02 \x01(\tR\x05error2\xbc\x05\n" +
+	"\x05error\x18\x02 \x01(\tR\x05error\"\xed\x01\n" +
+	"\x0fRunAgentRequest\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05input\x18\x04 \x01(\tR\x05input\x12?\n" +
+	"\x06config\x18\x05 \x03(\v2'.ai_core.v1.RunAgentRequest.ConfigEntryR\x06config\x1a9\n" +
+	"\vConfigEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8a\x02\n" +
+	"\n" +
+	"AgentEvent\x12\x15\n" +
+	"\x06run_id\x18\x01 \x01(\tR\x05runId\x12\x10\n" +
+	"\x03seq\x18\x02 \x01(\x05R\x03seq\x12\x12\n" +
+	"\x04kind\x18\x03 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04name\x18\x04 \x01(\tR\x04name\x12\x18\n" +
+	"\acontent\x18\x05 \x01(\tR\acontent\x12@\n" +
+	"\bmetadata\x18\x06 \x03(\v2$.ai_core.v1.AgentEvent.MetadataEntryR\bmetadata\x12\x12\n" +
+	"\x04done\x18\a \x01(\bR\x04done\x1a;\n" +
+	"\rMetadataEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x012\x85\x06\n" +
 	"\tAIService\x129\n" +
 	"\x04Chat\x12\x17.ai_core.v1.ChatRequest\x1a\x18.ai_core.v1.ChatResponse\x12A\n" +
 	"\n" +
@@ -1369,7 +1560,8 @@ const file_ai_core_proto_rawDesc = "" +
 	"\x06Health\x12\x19.ai_core.v1.HealthRequest\x1a\x1a.ai_core.v1.HealthResponse\x12`\n" +
 	"\x11DeleteSessionData\x12$.ai_core.v1.DeleteSessionDataRequest\x1a%.ai_core.v1.DeleteSessionDataResponse\x12Z\n" +
 	"\x0fDeleteDocuments\x12\".ai_core.v1.DeleteDocumentsRequest\x1a#.ai_core.v1.DeleteDocumentsResponse\x12T\n" +
-	"\rListDocuments\x12 .ai_core.v1.ListDocumentsRequest\x1a!.ai_core.v1.ListDocumentsResponseBCZAgithub.com/imrishabk/chimera/server/worker/internal/grpc;aicorepbb\x06proto3"
+	"\rListDocuments\x12 .ai_core.v1.ListDocumentsRequest\x1a!.ai_core.v1.ListDocumentsResponse\x12G\n" +
+	"\x0eRunAgentStream\x12\x1b.ai_core.v1.RunAgentRequest\x1a\x16.ai_core.v1.AgentEvent0\x01BCZAgithub.com/imrishabk/chimera/server/worker/internal/grpc;aicorepbb\x06proto3"
 
 var (
 	file_ai_core_proto_rawDescOnce sync.Once
@@ -1383,7 +1575,7 @@ func file_ai_core_proto_rawDescGZIP() []byte {
 	return file_ai_core_proto_rawDescData
 }
 
-var file_ai_core_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
+var file_ai_core_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_ai_core_proto_goTypes = []any{
 	(*Message)(nil),                   // 0: ai_core.v1.Message
 	(*ChatRequest)(nil),               // 1: ai_core.v1.ChatRequest
@@ -1405,48 +1597,56 @@ var file_ai_core_proto_goTypes = []any{
 	(*ListDocumentsRequest)(nil),      // 17: ai_core.v1.ListDocumentsRequest
 	(*DocumentSummary)(nil),           // 18: ai_core.v1.DocumentSummary
 	(*ListDocumentsResponse)(nil),     // 19: ai_core.v1.ListDocumentsResponse
-	nil,                               // 20: ai_core.v1.ChatRequest.FilterEntry
-	nil,                               // 21: ai_core.v1.Document.MetadataEntry
-	nil,                               // 22: ai_core.v1.QueryRequest.FilterEntry
-	nil,                               // 23: ai_core.v1.Source.MetadataEntry
-	(*timestamppb.Timestamp)(nil),     // 24: google.protobuf.Timestamp
+	(*RunAgentRequest)(nil),           // 20: ai_core.v1.RunAgentRequest
+	(*AgentEvent)(nil),                // 21: ai_core.v1.AgentEvent
+	nil,                               // 22: ai_core.v1.ChatRequest.FilterEntry
+	nil,                               // 23: ai_core.v1.Document.MetadataEntry
+	nil,                               // 24: ai_core.v1.QueryRequest.FilterEntry
+	nil,                               // 25: ai_core.v1.Source.MetadataEntry
+	nil,                               // 26: ai_core.v1.RunAgentRequest.ConfigEntry
+	nil,                               // 27: ai_core.v1.AgentEvent.MetadataEntry
+	(*timestamppb.Timestamp)(nil),     // 28: google.protobuf.Timestamp
 }
 var file_ai_core_proto_depIdxs = []int32{
 	0,  // 0: ai_core.v1.ChatRequest.messages:type_name -> ai_core.v1.Message
-	20, // 1: ai_core.v1.ChatRequest.filter:type_name -> ai_core.v1.ChatRequest.FilterEntry
+	22, // 1: ai_core.v1.ChatRequest.filter:type_name -> ai_core.v1.ChatRequest.FilterEntry
 	0,  // 2: ai_core.v1.ChatResponse.message:type_name -> ai_core.v1.Message
 	10, // 3: ai_core.v1.ChatResponse.sources:type_name -> ai_core.v1.Source
 	0,  // 4: ai_core.v1.ChatHistoryResponse.messages:type_name -> ai_core.v1.Message
 	6,  // 5: ai_core.v1.IngestRequest.documents:type_name -> ai_core.v1.Document
-	21, // 6: ai_core.v1.Document.metadata:type_name -> ai_core.v1.Document.MetadataEntry
-	22, // 7: ai_core.v1.QueryRequest.filter:type_name -> ai_core.v1.QueryRequest.FilterEntry
+	23, // 6: ai_core.v1.Document.metadata:type_name -> ai_core.v1.Document.MetadataEntry
+	24, // 7: ai_core.v1.QueryRequest.filter:type_name -> ai_core.v1.QueryRequest.FilterEntry
 	10, // 8: ai_core.v1.QueryResponse.sources:type_name -> ai_core.v1.Source
-	23, // 9: ai_core.v1.Source.metadata:type_name -> ai_core.v1.Source.MetadataEntry
-	24, // 10: ai_core.v1.HealthResponse.timestamp:type_name -> google.protobuf.Timestamp
+	25, // 9: ai_core.v1.Source.metadata:type_name -> ai_core.v1.Source.MetadataEntry
+	28, // 10: ai_core.v1.HealthResponse.timestamp:type_name -> google.protobuf.Timestamp
 	18, // 11: ai_core.v1.ListDocumentsResponse.documents:type_name -> ai_core.v1.DocumentSummary
-	1,  // 12: ai_core.v1.AIService.Chat:input_type -> ai_core.v1.ChatRequest
-	1,  // 13: ai_core.v1.AIService.ChatStream:input_type -> ai_core.v1.ChatRequest
-	3,  // 14: ai_core.v1.AIService.GetChatHistory:input_type -> ai_core.v1.ChatHistoryRequest
-	5,  // 15: ai_core.v1.AIService.IngestDocuments:input_type -> ai_core.v1.IngestRequest
-	8,  // 16: ai_core.v1.AIService.QueryRAG:input_type -> ai_core.v1.QueryRequest
-	11, // 17: ai_core.v1.AIService.Health:input_type -> ai_core.v1.HealthRequest
-	13, // 18: ai_core.v1.AIService.DeleteSessionData:input_type -> ai_core.v1.DeleteSessionDataRequest
-	15, // 19: ai_core.v1.AIService.DeleteDocuments:input_type -> ai_core.v1.DeleteDocumentsRequest
-	17, // 20: ai_core.v1.AIService.ListDocuments:input_type -> ai_core.v1.ListDocumentsRequest
-	2,  // 21: ai_core.v1.AIService.Chat:output_type -> ai_core.v1.ChatResponse
-	2,  // 22: ai_core.v1.AIService.ChatStream:output_type -> ai_core.v1.ChatResponse
-	4,  // 23: ai_core.v1.AIService.GetChatHistory:output_type -> ai_core.v1.ChatHistoryResponse
-	7,  // 24: ai_core.v1.AIService.IngestDocuments:output_type -> ai_core.v1.IngestResponse
-	9,  // 25: ai_core.v1.AIService.QueryRAG:output_type -> ai_core.v1.QueryResponse
-	12, // 26: ai_core.v1.AIService.Health:output_type -> ai_core.v1.HealthResponse
-	14, // 27: ai_core.v1.AIService.DeleteSessionData:output_type -> ai_core.v1.DeleteSessionDataResponse
-	16, // 28: ai_core.v1.AIService.DeleteDocuments:output_type -> ai_core.v1.DeleteDocumentsResponse
-	19, // 29: ai_core.v1.AIService.ListDocuments:output_type -> ai_core.v1.ListDocumentsResponse
-	21, // [21:30] is the sub-list for method output_type
-	12, // [12:21] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	26, // 12: ai_core.v1.RunAgentRequest.config:type_name -> ai_core.v1.RunAgentRequest.ConfigEntry
+	27, // 13: ai_core.v1.AgentEvent.metadata:type_name -> ai_core.v1.AgentEvent.MetadataEntry
+	1,  // 14: ai_core.v1.AIService.Chat:input_type -> ai_core.v1.ChatRequest
+	1,  // 15: ai_core.v1.AIService.ChatStream:input_type -> ai_core.v1.ChatRequest
+	3,  // 16: ai_core.v1.AIService.GetChatHistory:input_type -> ai_core.v1.ChatHistoryRequest
+	5,  // 17: ai_core.v1.AIService.IngestDocuments:input_type -> ai_core.v1.IngestRequest
+	8,  // 18: ai_core.v1.AIService.QueryRAG:input_type -> ai_core.v1.QueryRequest
+	11, // 19: ai_core.v1.AIService.Health:input_type -> ai_core.v1.HealthRequest
+	13, // 20: ai_core.v1.AIService.DeleteSessionData:input_type -> ai_core.v1.DeleteSessionDataRequest
+	15, // 21: ai_core.v1.AIService.DeleteDocuments:input_type -> ai_core.v1.DeleteDocumentsRequest
+	17, // 22: ai_core.v1.AIService.ListDocuments:input_type -> ai_core.v1.ListDocumentsRequest
+	20, // 23: ai_core.v1.AIService.RunAgentStream:input_type -> ai_core.v1.RunAgentRequest
+	2,  // 24: ai_core.v1.AIService.Chat:output_type -> ai_core.v1.ChatResponse
+	2,  // 25: ai_core.v1.AIService.ChatStream:output_type -> ai_core.v1.ChatResponse
+	4,  // 26: ai_core.v1.AIService.GetChatHistory:output_type -> ai_core.v1.ChatHistoryResponse
+	7,  // 27: ai_core.v1.AIService.IngestDocuments:output_type -> ai_core.v1.IngestResponse
+	9,  // 28: ai_core.v1.AIService.QueryRAG:output_type -> ai_core.v1.QueryResponse
+	12, // 29: ai_core.v1.AIService.Health:output_type -> ai_core.v1.HealthResponse
+	14, // 30: ai_core.v1.AIService.DeleteSessionData:output_type -> ai_core.v1.DeleteSessionDataResponse
+	16, // 31: ai_core.v1.AIService.DeleteDocuments:output_type -> ai_core.v1.DeleteDocumentsResponse
+	19, // 32: ai_core.v1.AIService.ListDocuments:output_type -> ai_core.v1.ListDocumentsResponse
+	21, // 33: ai_core.v1.AIService.RunAgentStream:output_type -> ai_core.v1.AgentEvent
+	24, // [24:34] is the sub-list for method output_type
+	14, // [14:24] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_ai_core_proto_init() }
@@ -1460,7 +1660,7 @@ func file_ai_core_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_ai_core_proto_rawDesc), len(file_ai_core_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   24,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

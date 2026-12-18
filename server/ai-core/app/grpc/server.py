@@ -8,6 +8,7 @@ from grpc_reflection.v1alpha import reflection
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from pydantic import ValidationError as PydanticValidationError
 
+from app.agents.research import ResearchAgent
 from app.core.config import get_settings
 from app.core.exceptions import ValidationError, handle_grpc_errors
 from app.grpc.health import DatabaseHealthServicer
@@ -344,6 +345,30 @@ class AIServiceServicer(ai_core_pb2_grpc.AIServiceServicer):
                 for row in rows
             ]
         )
+
+    @handle_grpc_errors
+    async def RunAgentStream(
+        self, request: ai_core_pb2.RunAgentRequest, _context: aio.ServicerContext
+    ):
+        session_id = _require_session_uuid(request.session_id)
+        agent = ResearchAgent(llm=self.llm, store_factory=self.vector_store)
+        seq = 0
+        async for event in agent.run(
+            session_id=session_id,
+            kind=request.kind or "research",
+            question=request.input,
+            config=dict(request.config),
+        ):
+            seq += 1
+            yield ai_core_pb2.AgentEvent(
+                run_id=request.run_id,
+                seq=seq,
+                kind=event.kind,
+                name=event.name,
+                content=event.content,
+                metadata=event.metadata,
+                done=event.done,
+            )
 
     async def Health(self, _request: ai_core_pb2.HealthRequest, _context: aio.ServicerContext):
         from google.protobuf.timestamp_pb2 import Timestamp

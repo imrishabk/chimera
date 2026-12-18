@@ -18,6 +18,10 @@ service AIService {
   rpc DeleteSessionData(DeleteSessionDataRequest) returns (DeleteSessionDataResponse);
   rpc DeleteDocuments(DeleteDocumentsRequest) returns (DeleteDocumentsResponse);
   rpc ListDocuments(ListDocumentsRequest) returns (ListDocumentsResponse);
+
+  // Agents (spec 10). The worker owns run state; AI Core runs the loop and
+  // streams events. Cancelling the call cancels the run.
+  rpc RunAgentStream(RunAgentRequest) returns (stream AgentEvent);
 }
 
 message Message {
@@ -145,4 +149,23 @@ message DocumentSummary {
 message ListDocumentsResponse {
   repeated DocumentSummary documents = 1;
   string error = 2;
+}
+
+message RunAgentRequest {
+  string run_id = 1;
+  string session_id = 2;
+  string kind = 3;                 // "research" | "digest"
+  string input = 4;                // the question or digest topic
+  map<string, string> config = 5;  // budgets and flags, e.g. max_subquestions
+}
+
+message AgentEvent {
+  string run_id = 1;
+  int32 seq = 2;
+  // "plan" | "tool_call" | "draft" | "critique" | "artifact" | "done" | "error"
+  string kind = 3;
+  string name = 4;
+  string content = 5;
+  map<string, string> metadata = 6;
+  bool done = 7;
 }

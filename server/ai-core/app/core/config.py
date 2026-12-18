@@ -62,6 +62,16 @@ class Settings(BaseSettings):
     rag_mmr_lambda: float = 0.5
     rag_max_chunks_per_doc: int = 3
 
+    # --- Agents (spec 10) ---------------------------------------------------
+    agent_max_subquestions: int = 4
+    agent_max_tool_calls: int = 12
+    agent_timeout_sec: float = 180.0
+    # fetch_url for URLs in a research request. Off unless explicitly enabled;
+    # the fetch is SSRF-guarded (public addresses only, no redirects).
+    agent_fetch_enabled: bool = False
+    agent_fetch_max_bytes: int = 5 * 1024 * 1024
+    agent_fetch_timeout_sec: float = 10.0
+
     # --- Ingestion ---------------------------------------------------------
     embed_batch_size: int = 64
     ingest_max_metadata_bytes: int = 8192
