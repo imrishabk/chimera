@@ -12,8 +12,8 @@ import (
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
-	"github.com/imrishabk/chimera/services/worker/internal/metrics"
-	"github.com/imrishabk/chimera/services/worker/internal/reqctx"
+	"github.com/imrishabk/chimera/server/worker/internal/metrics"
+	"github.com/imrishabk/chimera/server/worker/internal/reqctx"
 )
 
 // requestIDKey is the metadata key AI Core binds to its structured logs.

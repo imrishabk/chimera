@@ -14,12 +14,12 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
-	"github.com/imrishabk/chimera/services/worker/internal/metrics"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
-	"github.com/imrishabk/chimera/services/worker/internal/service"
-	appValidator "github.com/imrishabk/chimera/services/worker/internal/validator"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	aicorepb "github.com/imrishabk/chimera/server/worker/internal/grpc"
+	"github.com/imrishabk/chimera/server/worker/internal/metrics"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/service"
+	appValidator "github.com/imrishabk/chimera/server/worker/internal/validator"
 )
 
 type ChatHandler struct {

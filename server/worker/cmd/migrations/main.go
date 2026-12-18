@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"charm.land/log/v2"
-	"github.com/imrishabk/chimera/services/worker/migrations"
+	"github.com/imrishabk/chimera/server/worker/migrations"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
 	"github.com/pressly/goose/v3"

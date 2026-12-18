@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
 )
 
 // FetchRequest enqueues server-side URL fetching + ingestion.

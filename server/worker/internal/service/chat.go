@@ -10,11 +10,11 @@ import (
 
 	"github.com/google/uuid"
 
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
-	grpcclient "github.com/imrishabk/chimera/services/worker/internal/grpc/client"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
-	"github.com/imrishabk/chimera/services/worker/internal/repo"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	aicorepb "github.com/imrishabk/chimera/server/worker/internal/grpc"
+	grpcclient "github.com/imrishabk/chimera/server/worker/internal/grpc/client"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/repo"
 )
 
 // ChatService owns sessions, their chat history and the session-scoped access

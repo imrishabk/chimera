@@ -4,16 +4,21 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	chimw "github.com/go-chi/chi/v5/middleware"
 
-	"github.com/imrishabk/chimera/services/worker/internal/handler"
-	"github.com/imrishabk/chimera/services/worker/internal/middleware"
-	"github.com/imrishabk/chimera/services/worker/internal/service"
+	"github.com/imrishabk/chimera/server/worker/internal/handler"
+	"github.com/imrishabk/chimera/server/worker/internal/middleware"
+	"github.com/imrishabk/chimera/server/worker/internal/service"
 )
 
 func Configure(svc *service.Services, handlers *handler.Handlers) chi.Router {
 	r := chi.NewRouter()
+
+	// "/session/list/" and "/session/list" are the same resource (spec 07 §6.4).
+	r.Use(chimw.StripSlashes)
 
 	r.Use(middleware.SecurityHeaders)
 	r.Use(middleware.JSONContentType("/stream"))
@@ -46,6 +51,9 @@ func Configure(svc *service.Services, handlers *handler.Handlers) chi.Router {
 	}
 
 	authPreflight := withLimits(jsonOnly, limitAuthIP, limitAuthUser)
+
+	// Idempotency-Key replay for ingest POSTs: 24h, bounded memory.
+	idem := middleware.NewIdempotencyStore(24*time.Hour, 10000).Middleware
 
 	r.Route("/auth", func(r chi.Router) {
 		r.With(authPreflight).Method(http.MethodPost, "/register", handler.AppHandler(handlers.Auth.Register))
@@ -89,8 +97,8 @@ func Configure(svc *service.Services, handlers *handler.Handlers) chi.Router {
 		if handlers.Ingest != nil {
 			r.With(limitIngest, jsonOnly).Method(http.MethodPost, "/", handler.AppHandler(handlers.Ingest.Push))
 			// Multipart uploads enforce their own limits in the handler.
-			r.With(limitIngest).Method(http.MethodPost, "/upload", handler.AppHandler(handlers.Ingest.Upload))
-			r.With(limitIngest, jsonOnly).Method(http.MethodPost, "/fetch", handler.AppHandler(handlers.Ingest.FetchURLs))
+			r.With(limitIngest, idem).Method(http.MethodPost, "/upload", handler.AppHandler(handlers.Ingest.Upload))
+			r.With(limitIngest, jsonOnly, idem).Method(http.MethodPost, "/fetch", handler.AppHandler(handlers.Ingest.FetchURLs))
 			r.Method(http.MethodGet, "/{jobId}", handler.AppHandler(handlers.Ingest.Get))
 			r.Method(http.MethodDelete, "/{jobId}", handler.AppHandler(handlers.Ingest.Delete))
 			r.Method(http.MethodGet, "/list/{sessionId}", handler.AppHandler(handlers.Ingest.List))

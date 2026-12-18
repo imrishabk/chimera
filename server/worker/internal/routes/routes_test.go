@@ -4,15 +4,16 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
-	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
-	"github.com/imrishabk/chimera/services/worker/internal/handler"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
-	"github.com/imrishabk/chimera/services/worker/internal/service"
+	aicorepb "github.com/imrishabk/chimera/server/worker/internal/grpc"
+	"github.com/imrishabk/chimera/server/worker/internal/handler"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/service"
 )
 
 func setupRouter() http.Handler {
@@ -159,3 +160,38 @@ func (routeChatService) ListDocuments(context.Context, uuid.UUID, uuid.UUID) ([]
 
 func (routeAuthService) VerifyPassword(context.Context, uuid.UUID, string) error { return nil }
 func (routeChatService) DeleteAccount(context.Context, uuid.UUID) error          { return nil }
+
+func TestCollectionRoutesIgnoreTrailingSlash(t *testing.T) {
+	r := authenticatedRouter()
+	for _, path := range []string{"/session", "/session/", "/session/list", "/session/list/"} {
+		method := http.MethodPost
+		if strings.Contains(path, "list") {
+			method = http.MethodGet
+		}
+		req := httptest.NewRequest(method, path, nil)
+		req.Header.Set("Authorization", "Bearer token")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Errorf("%s %s: want 200 got %d", method, path, w.Code)
+		}
+	}
+}
+
+func TestListResponsesCarryPaginationMeta(t *testing.T) {
+	r := authenticatedRouter()
+	req := httptest.NewRequest(http.MethodGet, "/session/list?limit=5&offset=10", nil)
+	req.Header.Set("Authorization", "Bearer token")
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if !strings.Contains(w.Body.String(), `"meta":{"limit":5,"offset":10,"has_more":false}`) {
+		t.Fatalf("missing meta: %s", w.Body.String())
+	}
+	bad := httptest.NewRequest(http.MethodGet, "/session/list?limit=abc", nil)
+	bad.Header.Set("Authorization", "Bearer token")
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, bad)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("non-numeric limit should be 400, got %d", w.Code)
+	}
+}

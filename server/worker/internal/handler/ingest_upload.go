@@ -10,8 +10,8 @@ import (
 
 	"github.com/google/uuid"
 
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	"github.com/imrishabk/chimera/services/worker/internal/ingest"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	"github.com/imrishabk/chimera/server/worker/internal/ingest"
 )
 
 // Upload accepts multipart file uploads, stages them to disk, and enqueues

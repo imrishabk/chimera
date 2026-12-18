@@ -7,10 +7,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/imrishabk/chimera/services/worker/internal/config"
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/config"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	aicorepb "github.com/imrishabk/chimera/server/worker/internal/grpc"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
 )
 
 // deletingRAG is a fakeRAG that also supports DeleteDocuments.

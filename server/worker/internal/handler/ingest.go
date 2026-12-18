@@ -9,11 +9,11 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
 
-	"github.com/imrishabk/chimera/services/worker/internal/config"
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
-	"github.com/imrishabk/chimera/services/worker/internal/service"
-	appValidator "github.com/imrishabk/chimera/services/worker/internal/validator"
+	"github.com/imrishabk/chimera/server/worker/internal/config"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/service"
+	appValidator "github.com/imrishabk/chimera/server/worker/internal/validator"
 )
 
 type IngestHandler struct {
@@ -130,11 +130,15 @@ func (h *IngestHandler) List(w http.ResponseWriter, r *http.Request) error {
 	if err := h.requireSessionOwner(r.Context(), userID, sid); err != nil {
 		return err
 	}
-	jobs, err := h.job.ListJobs(r.Context(), sid, 20, 0)
+	limit, offset, err := pageParams(r)
 	if err != nil {
 		return err
 	}
-	return writeJSONData(w, http.StatusOK, jobs)
+	jobs, err := h.job.ListJobs(r.Context(), sid, limit+1, offset)
+	if err != nil {
+		return err
+	}
+	return writeJSONPage(w, jobs, limit, offset)
 }
 
 // Delete removes a finished ingest job and its vectors (DELETE /ingestion/{jobId}).
@@ -150,7 +154,8 @@ func (h *IngestHandler) Delete(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return appErrs.ErrInvalidJobParam
 	}
-	if err := h.job.DeleteJob(r.Context(), userID, jobID); err != nil {
+	// Idempotent (spec 07 §6.3): an already-deleted or foreign job is 204.
+	if err := h.job.DeleteJob(r.Context(), userID, jobID); err != nil && !errors.Is(err, appErrs.ErrIngestionJobNotFound) {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

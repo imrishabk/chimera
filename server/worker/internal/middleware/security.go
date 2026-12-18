@@ -35,7 +35,7 @@ func MaxBodyBytes(limit int64) func(http.Handler) http.Handler {
 			// Reject declared-oversized bodies before reading them. A chunked
 			// body has ContentLength == -1 and is caught by MaxBytesReader.
 			if r.ContentLength > limit {
-				writeBodyTooLarge(w, limit)
+				writeBodyTooLarge(w, r, limit)
 				return
 			}
 			if r.Body != nil {
@@ -46,11 +46,8 @@ func MaxBodyBytes(limit int64) func(http.Handler) http.Handler {
 	}
 }
 
-func writeBodyTooLarge(w http.ResponseWriter, _ int64) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusRequestEntityTooLarge)
-	//nolint:errcheck
-	w.Write([]byte(`{"success":false,"error":["request body too large"]}`))
+func writeBodyTooLarge(w http.ResponseWriter, r *http.Request, _ int64) {
+	writeAPIError(w, r, http.StatusRequestEntityTooLarge, "request body too large")
 }
 
 // RetryAfterSeconds is a small helper used by rate limiting middleware.

@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
-	grpcclient "github.com/imrishabk/chimera/services/worker/internal/grpc/client"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
+	aicorepb "github.com/imrishabk/chimera/server/worker/internal/grpc"
+	grpcclient "github.com/imrishabk/chimera/server/worker/internal/grpc/client"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
 )
 
 type RAGService interface {

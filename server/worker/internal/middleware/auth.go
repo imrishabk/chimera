@@ -5,9 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/imrishabk/chimera/services/worker/internal/auth"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
-	"github.com/imrishabk/chimera/services/worker/internal/reqctx"
+	"github.com/imrishabk/chimera/server/worker/internal/auth"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/reqctx"
 )
 
 type TokenValidator interface {
@@ -29,7 +29,7 @@ func AuthMiddlewareValidated(validator TokenValidator) func(http.Handler) http.H
 				authHeader = r.Header.Get("X-Session-Token")
 			}
 			if authHeader == "" {
-				writeAuthError(w, "Authorization token required")
+				writeAuthError(w, r, "Authorization token required")
 				return
 			}
 			parts := strings.SplitN(authHeader, " ", 2)
@@ -40,13 +40,13 @@ func AuthMiddlewareValidated(validator TokenValidator) func(http.Handler) http.H
 				token = strings.TrimSpace(authHeader)
 			}
 			if token == "" {
-				writeAuthError(w, "Invalid authorization format")
+				writeAuthError(w, r, "Invalid authorization format")
 				return
 			}
 
 			ses, err := validator.ValidateToken(r.Context(), token)
 			if err != nil || ses == nil {
-				writeAuthError(w, "Invalid or expired token")
+				writeAuthError(w, r, "Invalid or expired token")
 				return
 			}
 
@@ -63,10 +63,7 @@ func AuthMiddlewareValidated(validator TokenValidator) func(http.Handler) http.H
 	}
 }
 
-func writeAuthError(w http.ResponseWriter, msg string) {
-	w.Header().Set("Content-Type", "application/json")
+func writeAuthError(w http.ResponseWriter, r *http.Request, msg string) {
 	w.Header().Set("WWW-Authenticate", `Bearer realm="chimera"`)
-	w.WriteHeader(http.StatusUnauthorized)
-	//nolint:errcheck
-	w.Write([]byte(`{"success":false,"error":["` + msg + `"]}`))
+	writeAPIError(w, r, http.StatusUnauthorized, msg)
 }

@@ -6,7 +6,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/imrishabk/chimera/services/worker/internal/config"
+	"github.com/imrishabk/chimera/server/worker/internal/config"
 )
 
 func testIngestConfig() config.IngestConfig {

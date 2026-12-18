@@ -9,11 +9,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/imrishabk/chimera/services/worker/internal/config"
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
-	"github.com/imrishabk/chimera/services/worker/internal/ingest"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/config"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	aicorepb "github.com/imrishabk/chimera/server/worker/internal/grpc"
+	"github.com/imrishabk/chimera/server/worker/internal/ingest"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
 )
 
 type mockRAG struct {
@@ -187,7 +187,7 @@ func TestIngestDeleteJob(t *testing.T) {
 		want int
 	}{
 		{"owner", testUserA, jobID, http.StatusNoContent},
-		{"other user", testUserB, jobID, http.StatusNotFound},
+		{"other user is a no-op 204", testUserB, jobID, http.StatusNoContent},
 		{"bad id", testUserA, "nope", http.StatusBadRequest},
 	}
 	for _, tc := range cases {

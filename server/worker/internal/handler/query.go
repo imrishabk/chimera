@@ -6,10 +6,10 @@ import (
 
 	"github.com/go-playground/validator/v10"
 
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
-	"github.com/imrishabk/chimera/services/worker/internal/service"
-	appValidator "github.com/imrishabk/chimera/services/worker/internal/validator"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/service"
+	appValidator "github.com/imrishabk/chimera/server/worker/internal/validator"
 )
 
 type QueryHandler struct {

@@ -18,14 +18,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 
-	"github.com/imrishabk/chimera/services/worker/internal/database"
-	grpcclient "github.com/imrishabk/chimera/services/worker/internal/grpc/client"
-	"github.com/imrishabk/chimera/services/worker/internal/handler"
-	"github.com/imrishabk/chimera/services/worker/internal/metrics"
-	"github.com/imrishabk/chimera/services/worker/internal/middleware"
-	"github.com/imrishabk/chimera/services/worker/internal/repo"
-	"github.com/imrishabk/chimera/services/worker/internal/routes"
-	"github.com/imrishabk/chimera/services/worker/internal/service"
+	"github.com/imrishabk/chimera/server/worker/internal/database"
+	grpcclient "github.com/imrishabk/chimera/server/worker/internal/grpc/client"
+	"github.com/imrishabk/chimera/server/worker/internal/handler"
+	"github.com/imrishabk/chimera/server/worker/internal/metrics"
+	"github.com/imrishabk/chimera/server/worker/internal/middleware"
+	"github.com/imrishabk/chimera/server/worker/internal/repo"
+	"github.com/imrishabk/chimera/server/worker/internal/routes"
+	"github.com/imrishabk/chimera/server/worker/internal/service"
 )
 
 func init() {
@@ -112,7 +112,11 @@ func initializeServer(pool *pgxpool.Pool, grpcClient *grpcclient.Client) *http.S
 	r.Method(http.MethodGet, "/metrics", metrics.Handler(metricsToken))
 
 	r.HandleFunc("/", defaultRoute)
-	r.Mount("/api", routes.Configure(services, handlers))
+	// /api/v1 is canonical (spec 07). /api serves the same router instance,
+	// so rate limiters are shared, and marks responses deprecated.
+	api := routes.Configure(services, handlers)
+	r.Mount("/api/v1", api)
+	r.With(middleware.DeprecatedPrefix("/api/v1")).Mount("/api", api)
 
 	log.Info("Registering Routes")
 	err := chi.Walk(r, func(method, route string, handler http.Handler, middlewares ...func(http.Handler) http.Handler) error {

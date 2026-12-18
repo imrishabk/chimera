@@ -13,8 +13,8 @@ import (
 	"charm.land/log/v2"
 	"github.com/google/uuid"
 
-	"github.com/imrishabk/chimera/services/worker/internal/auth"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/auth"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
 )
 
 type fakeValidator struct {

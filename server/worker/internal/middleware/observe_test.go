@@ -9,8 +9,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
-	"github.com/imrishabk/chimera/services/worker/internal/metrics"
-	"github.com/imrishabk/chimera/services/worker/internal/reqctx"
+	"github.com/imrishabk/chimera/server/worker/internal/metrics"
+	"github.com/imrishabk/chimera/server/worker/internal/reqctx"
 )
 
 func TestRequestIDGeneratesAndEchoes(t *testing.T) {

@@ -96,15 +96,26 @@ lists what changed and what is still open.
   500 "internal server error". It's now 401 "invalid username or password",
   with a dummy bcrypt check so timing doesn't reveal which usernames exist.
 
+### 2026-12-19
+- **API contract (spec 07):** `/api/v1` is canonical; `/api` serves the same
+  router (shared rate limiters) with `Deprecation`/`Link` headers. The client,
+  compose and CI build against `/api/v1`. Error envelopes carry `request_id`
+  everywhere, including middleware errors. List endpoints return
+  `meta {limit, offset, has_more}` (default 20, max 100, bad values → 400).
+  `DELETE` of an already-gone session or job is a 204 no-op.
+  `Idempotency-Key` on upload and URL fetch replays the stored 2xx response
+  for 24h (per user, per instance) and returns 409 for an in-flight duplicate.
+  Trailing slashes are normalised. The Go module is now
+  `github.com/imrishabk/chimera/server/worker`. `docs/openapi.yaml` matches
+  the router, enforced by `internal/routes/contract_test.go`, and passes
+  Spectral.
+
 ## Left to do
 
 Highest value first.
 
-1. **API contract (spec 07):** update `docs/openapi.yaml` for the new session
-   routes and the SSE event schema. Rename the Go module from
-   `services/worker` to `server/worker` (API-03). Decide on `/api/v1`.
-2. **Agents and automation (spec 10):** not started.
-3. **Smaller items:**
+1. **Agents and automation (spec 10):** not started.
+2. **Smaller items:**
    - Regenerate/stop: a "truncate last turn" endpoint so Retry doesn't
      duplicate the user turn in stored history.
    - The client shows raw document metadata keys in the sources panel. It

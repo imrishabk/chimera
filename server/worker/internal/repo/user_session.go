@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

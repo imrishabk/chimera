@@ -8,10 +8,10 @@ import (
 
 	"charm.land/log/v2"
 	"github.com/google/uuid"
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
-	"github.com/imrishabk/chimera/services/worker/internal/repo"
-	"github.com/imrishabk/chimera/services/worker/internal/util"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/repo"
+	"github.com/imrishabk/chimera/server/worker/internal/util"
 )
 
 type AuthService interface {

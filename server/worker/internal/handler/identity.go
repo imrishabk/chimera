@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/imrishabk/chimera/services/worker/internal/auth"
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
+	"github.com/imrishabk/chimera/server/worker/internal/auth"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
 )
 
 // currentUserID returns the authenticated user. Handlers never read identity

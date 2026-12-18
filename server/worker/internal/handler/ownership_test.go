@@ -9,8 +9,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/imrishabk/chimera/services/worker/internal/config"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/config"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
 )
 
 func foreignSessions() *mockChatService {

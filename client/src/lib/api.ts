@@ -1,7 +1,7 @@
 import { getToken, notifyUnauthorized } from './token';
 
 export const API_BASE = (
-  import.meta.env.PUBLIC_API_BASE_URL ?? 'http://localhost:8000/api'
+  import.meta.env.PUBLIC_API_BASE_URL ?? 'http://localhost:8000/api/v1'
 ).replace(/\/+$/, '');
 
 export interface RequestOptions extends RequestInit {

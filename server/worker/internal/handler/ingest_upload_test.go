@@ -11,7 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/imrishabk/chimera/services/worker/internal/config"
+	"github.com/imrishabk/chimera/server/worker/internal/config"
 )
 
 func multipartUpload(t *testing.T, sessionID string, files map[string][]byte) *http.Request {

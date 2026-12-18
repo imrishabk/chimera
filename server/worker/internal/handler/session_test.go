@@ -9,10 +9,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/imrishabk/chimera/services/worker/internal/auth"
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/auth"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	aicorepb "github.com/imrishabk/chimera/server/worker/internal/grpc"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
 )
 
 var (
@@ -201,7 +201,7 @@ func TestSessionLifecycleHandlersEnforceOwnership(t *testing.T) {
 		{"rename foreign", http.MethodPatch, h.Update, `{"title":"x"}`, testUserB, http.StatusNotFound},
 		{"rename empty", http.MethodPatch, h.Update, `{"title":""}`, testUserA, http.StatusBadRequest},
 		{"delete own", http.MethodDelete, h.Delete, ``, testUserA, http.StatusNoContent},
-		{"delete foreign", http.MethodDelete, h.Delete, ``, testUserB, http.StatusNotFound},
+		{"delete foreign is a no-op 204", http.MethodDelete, h.Delete, ``, testUserB, http.StatusNoContent},
 		{"docs own", http.MethodGet, h.Documents, ``, testUserA, http.StatusOK},
 		{"docs foreign", http.MethodGet, h.Documents, ``, testUserB, http.StatusNotFound},
 	}

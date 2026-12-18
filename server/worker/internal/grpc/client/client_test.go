@@ -7,7 +7,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
 
-	"github.com/imrishabk/chimera/services/worker/internal/reqctx"
+	"github.com/imrishabk/chimera/server/worker/internal/reqctx"
 )
 
 func TestMetadataAuthHeaderKey(t *testing.T) {

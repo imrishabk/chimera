@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
 )
 
 type fakeSessionRepo struct {

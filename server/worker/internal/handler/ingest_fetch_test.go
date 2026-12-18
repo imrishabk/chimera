@@ -9,9 +9,9 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
-	"github.com/imrishabk/chimera/services/worker/internal/config"
-	"github.com/imrishabk/chimera/services/worker/internal/ingest"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/config"
+	"github.com/imrishabk/chimera/server/worker/internal/ingest"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
 )
 
 func errURLDisabled() error { return fmt.Errorf("url fetch disabled") }

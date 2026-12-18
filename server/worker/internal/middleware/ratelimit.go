@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/time/rate"
 
-	"github.com/imrishabk/chimera/services/worker/internal/auth"
+	"github.com/imrishabk/chimera/server/worker/internal/auth"
 )
 
 // Limiter is an in-memory, per-instance token-bucket rate limiter.
@@ -88,10 +88,7 @@ func (l *Limiter) Middleware(keyFn func(*http.Request) string) func(http.Handler
 				return
 			}
 			w.Header().Set("Retry-After", RetryAfterSeconds(int(retry.Seconds())))
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusTooManyRequests)
-			//nolint:errcheck
-			w.Write([]byte(`{"success":false,"error":["rate limit exceeded"]}`))
+			writeAPIError(w, r, http.StatusTooManyRequests, "rate limit exceeded")
 		})
 	}
 }

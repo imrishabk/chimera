@@ -4,16 +4,15 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
 
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
-	"github.com/imrishabk/chimera/services/worker/internal/service"
-	appValidator "github.com/imrishabk/chimera/services/worker/internal/validator"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/service"
+	appValidator "github.com/imrishabk/chimera/server/worker/internal/validator"
 )
 
 type SessionHandler struct {
@@ -65,22 +64,15 @@ func (h *SessionHandler) List(w http.ResponseWriter, r *http.Request) error {
 			return appErrs.ErrSessionNotFound
 		}
 	}
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
-	if limit <= 0 {
-		limit = 50
-	}
-	if limit > 200 {
-		limit = 200
-	}
-	if offset < 0 {
-		offset = 0
-	}
-	sessions, err := h.svc.ListSessions(r.Context(), userID, limit, offset)
+	limit, offset, err := pageParams(r)
 	if err != nil {
 		return err
 	}
-	return writeJSONData(w, http.StatusOK, sessions)
+	sessions, err := h.svc.ListSessions(r.Context(), userID, limit+1, offset)
+	if err != nil {
+		return err
+	}
+	return writeJSONPage(w, sessions, limit, offset)
 }
 
 func (h *SessionHandler) Get(w http.ResponseWriter, r *http.Request) error {
@@ -145,7 +137,9 @@ func (h *SessionHandler) Delete(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	if err := h.svc.DeleteSession(r.Context(), userID, sid); err != nil {
+	// Idempotent (spec 07 §6.3): a session that is already gone, or was never
+	// the caller's, is reported as deleted. Nothing is revealed or removed.
+	if err := h.svc.DeleteSession(r.Context(), userID, sid); err != nil && !errors.Is(err, appErrs.ErrSessionNotFound) {
 		return err
 	}
 	w.WriteHeader(http.StatusNoContent)

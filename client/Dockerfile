@@ -12,7 +12,7 @@ COPY . .
 
 # The client is served by nginx on the same origin as /api, so a relative base
 # URL avoids CORS entirely in production.
-ARG PUBLIC_API_BASE_URL=/api
+ARG PUBLIC_API_BASE_URL=/api/v1
 ENV PUBLIC_API_BASE_URL=$PUBLIC_API_BASE_URL
 
 RUN bun run build \

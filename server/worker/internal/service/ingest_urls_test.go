@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/imrishabk/chimera/services/worker/internal/config"
-	"github.com/imrishabk/chimera/services/worker/internal/ingest"
+	"github.com/imrishabk/chimera/server/worker/internal/config"
+	"github.com/imrishabk/chimera/server/worker/internal/ingest"
 )
 
 func TestEnqueueUploadDedupsIdenticalContent(t *testing.T) {

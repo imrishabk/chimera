@@ -12,8 +12,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/imrishabk/chimera/services/worker/internal/metrics"
-	"github.com/imrishabk/chimera/services/worker/internal/reqctx"
+	"github.com/imrishabk/chimera/server/worker/internal/metrics"
+	"github.com/imrishabk/chimera/server/worker/internal/reqctx"
 )
 
 // RequestIDHeader is accepted from clients/proxies and echoed on responses.
@@ -59,10 +59,7 @@ func Recover(next http.Handler) http.Handler {
 			if sw, ok := w.(*statusWriter); ok && sw.wroteHeader {
 				return // too late to send an error body
 			}
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusInternalServerError)
-			//nolint:errcheck
-			w.Write([]byte(`{"success":false,"error":["internal server error"]}`))
+			writeAPIError(w, r, http.StatusInternalServerError, "internal server error")
 		}()
 		next.ServeHTTP(w, r)
 	})
@@ -115,9 +112,11 @@ func routePattern(r *http.Request) string {
 }
 
 var quietRoutes = map[string]bool{
-	"/api/health": true,
-	"/api/ready":  true,
-	"/metrics":    true,
+	"/api/health":    true,
+	"/api/ready":     true,
+	"/api/v1/health": true,
+	"/api/v1/ready":  true,
+	"/metrics":       true,
 }
 
 // Observe writes one structured access log line and records HTTP metrics for

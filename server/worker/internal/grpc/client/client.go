@@ -9,7 +9,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
 
-	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
+	aicorepb "github.com/imrishabk/chimera/server/worker/internal/grpc"
 )
 
 // maxMessageBytes matches the AI Core server-side limit (spec 08).

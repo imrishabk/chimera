@@ -1369,7 +1369,7 @@ const file_ai_core_proto_rawDesc = "" +
 	"\x06Health\x12\x19.ai_core.v1.HealthRequest\x1a\x1a.ai_core.v1.HealthResponse\x12`\n" +
 	"\x11DeleteSessionData\x12$.ai_core.v1.DeleteSessionDataRequest\x1a%.ai_core.v1.DeleteSessionDataResponse\x12Z\n" +
 	"\x0fDeleteDocuments\x12\".ai_core.v1.DeleteDocumentsRequest\x1a#.ai_core.v1.DeleteDocumentsResponse\x12T\n" +
-	"\rListDocuments\x12 .ai_core.v1.ListDocumentsRequest\x1a!.ai_core.v1.ListDocumentsResponseBEZCgithub.com/imrishabk/chimera/services/worker/internal/grpc;aicorepbb\x06proto3"
+	"\rListDocuments\x12 .ai_core.v1.ListDocumentsRequest\x1a!.ai_core.v1.ListDocumentsResponseBCZAgithub.com/imrishabk/chimera/server/worker/internal/grpc;aicorepbb\x06proto3"
 
 var (
 	file_ai_core_proto_rawDescOnce sync.Once

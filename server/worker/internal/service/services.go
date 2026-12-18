@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/imrishabk/chimera/services/worker/internal/repo"
+	"github.com/imrishabk/chimera/server/worker/internal/repo"
 )
 
 type Services struct {

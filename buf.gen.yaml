@@ -7,14 +7,12 @@ inputs:
 
 plugins:
   # `module=` maps the proto go_package to the existing flat layout under
-  # server/worker/internal/grpc. If the Go module is renamed (API-03), update
-  # this value and the proto go_package together.
   - remote: buf.build/protocolbuffers/go
     out: server/worker
-    opt: module=github.com/imrishabk/chimera/services/worker
+    opt: module=github.com/imrishabk/chimera/server/worker
   - remote: buf.build/grpc/go
     out: server/worker
-    opt: module=github.com/imrishabk/chimera/services/worker
+    opt: module=github.com/imrishabk/chimera/server/worker
 
   # Python message classes. The gRPC Python plugin is not shipped as a
   # standalone protoc plugin, so `make proto` additionally runs grpcio-tools

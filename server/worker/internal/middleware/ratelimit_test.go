@@ -8,8 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/imrishabk/chimera/services/worker/internal/auth"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/auth"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
 )
 
 func TestLimiterReturns429WithRetryAfter(t *testing.T) {

@@ -18,15 +18,17 @@ info:
       without checking the code first.
     - `deprecated` — still served, but will be removed.
 
-    The canonical prefix `/api/v1` is planned. Current builds mount the same
-    router at `/api`; both prefixes are expected to work for one release.
-    Clients should prefer `/api/v1`.
+    The canonical prefix is `/api/v1`. The same router is also mounted at
+    `/api` for one release; those responses carry `Deprecation: true` and a
+    `Link: </api/v1>; rel="successor-version"` header. Clients should use
+    `/api/v1`.
 
     ## Envelope
 
     Success responses are `{"success": true, "data": ...}`. Errors are
-    `{"success": false, "error": ["human readable message"]}`. The `error`
-    field is always an array. A `request_id` may be added to either envelope.
+    `{"success": false, "error": ["human readable message"], "request_id": "..."}`.
+    The `error` field is always an array. `request_id` matches the
+    `X-Request-Id` response header and the server logs.
 
     ## Authentication
 
@@ -56,9 +58,9 @@ info:
     name: No license file in this repository
 servers:
   - url: http://localhost:8000/api/v1
-    description: Canonical v1 prefix (planned router alias; current builds serve /api).
+    description: Canonical v1 prefix.
   - url: http://localhost:8000/api
-    description: Legacy prefix served by current builds; deprecated after the v1 alias lands.
+    description: Deprecated alias of /api/v1, served for one release.
 security:
   - bearerAuth: []
 tags:
@@ -280,13 +282,27 @@ paths:
       tags: [Auth]
       summary: Delete the current account
       description: |
-        Planned (LIFE-05). Deletes the caller's sessions, ingest jobs, chat
-        history, and vectors before removing the user. AI Core failures return
-        502/503 and leave the user in place so the operation can be retried.
-      x-status: planned
+        Deletes the caller's sessions, ingest jobs, chat history, and vectors,
+        then the user. Requires the current password. If AI Core cleanup fails
+        nothing is deleted and 502/503 is returned, so the call can be retried.
+      x-status: current
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  type: string
+                  format: password
+                  description: The caller's current password.
       responses:
         '204':
           description: Account and all owned data deleted. Retry-safe.
+        '400':
+          $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '403':
@@ -421,8 +437,8 @@ paths:
       tags: [Sessions]
       summary: Rename a session
       description: |
-        Planned (LIFE-01). Owner only. Trims the title; 1-120 characters.
-      x-status: planned
+        Owner only. Trims the title; 1-120 characters.
+      x-status: current
       requestBody:
         required: true
         content:
@@ -449,10 +465,12 @@ paths:
       tags: [Sessions]
       summary: Delete a session and all of its data
       description: |
-        Planned (LIFE-02). Owner only. Deletes vectors and chat history in AI
+        Owner only. Deletes vectors and chat history in AI
         Core, then the session row (cascading ingest jobs). Returns 503 without
         deleting anything when AI Core is unavailable, so retries are safe.
-      x-status: planned
+        Idempotent: a session that is already gone (or not the caller's)
+        returns 204 and nothing is removed.
+      x-status: current
       responses:
         '204':
           description: Session and all owned data deleted. Idempotent.
@@ -469,9 +487,9 @@ paths:
       tags: [Sessions]
       summary: List documents in a session
       description: |
-        Planned (LIFE-04). Owner only. Proxies AI Core `ListDocuments` and groups
+        Owner only. Proxies AI Core `ListDocuments` and groups
         vectors by document ID.
-      x-status: planned
+      x-status: current
       parameters:
         - $ref: '#/components/parameters/SessionIdPath'
       responses:
@@ -824,13 +842,17 @@ paths:
       tags: [Ingestion]
       summary: Delete an ingestion job and its vectors
       description: |
-        Planned (LIFE-03). Job owner only. Deletes the job's vectors in AI Core
-        (when `doc_ids` are recorded), then the job row. On AI Core failure the
-        job row is kept and 503 is returned so the delete can be retried.
-      x-status: planned
+        Job owner only. Deletes the job's vectors in AI Core (the `doc_ids` it
+        recorded), then the job row. A running job returns 409. On AI Core
+        failure the row is kept and 503 is returned so the delete can be
+        retried. Idempotent: an already-deleted job (or one the caller does not
+        own) returns 204 and nothing is removed.
+      x-status: current
       responses:
         '204':
-          description: Job and its vectors deleted. Idempotent.
+          description: Job and its vectors deleted, or already gone.
+        '409':
+          $ref: '#/components/responses/Conflict'
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -942,9 +964,10 @@ paths:
       tags: [Operations]
       summary: Readiness probe
       description: |
-        Planned (OPS-02). Checks the database (1 s) and AI Core gRPC health
-        (2 s). Returns 503 with the failing check. Public.
-      x-status: planned
+        Checks the database (1 s) and AI Core health (2 s) concurrently.
+        Returns 503 naming the failing check. Error detail is only included
+        with `verbose=1` outside production. Public.
+      x-status: current
       security: []
       parameters:
         - name: verbose
@@ -991,10 +1014,14 @@ paths:
       tags: [Operations]
       summary: Prometheus metrics
       description: |
-        Planned (OPS-03). Prometheus text exposition. Restricted to operators;
-        in production it should be reachable only from the metrics scraper
-        (network policy) or with a dedicated bearer token. Public in development.
-      x-status: planned
+        Prometheus text exposition, served at the worker root (not under
+        `/api`), so the client's `/api` reverse proxy never exposes it. When
+        `METRICS_TOKEN` is set, `Authorization: Bearer <METRICS_TOKEN>` is
+        required. Labels never include user, session or job IDs.
+      x-status: current
+      servers:
+        - url: http://localhost:8000
+          description: Worker root (metrics are not under /api).
       responses:
         '200':
           description: Prometheus exposition format.
@@ -1435,14 +1462,14 @@ components:
           description: SHA-256 used for `(session_id, checksum)` deduplication.
         doc_ids:
           type: array
-          description: Planned (LIFE-03). Document IDs written by this job.
+          description: Document IDs written by this job.
           items:
             type: string
             format: uuid
         finished_at:
           type: [string, 'null']
           format: date-time
-          description: Planned (LIFE-03).
+          description: Reserved; not set by current builds.
         created_at:
           type: string
           format: date-time
@@ -1572,18 +1599,18 @@ components:
         rag:
           type: boolean
           default: true
-          description: Planned (CHAT-01). Nil means true. `false` preserves legacy plain chat.
+          description: Nil means true. `false` preserves legacy plain chat.
         k:
           type: integer
           minimum: 1
           maximum: 20
           default: 4
-          description: Planned (CHAT-01). Retrieved chunks; 0 means server default.
+          description: Retrieved chunks; 0 means server default.
         filter:
           type: object
           additionalProperties:
             type: string
-          description: Planned (CHAT-01). Extra vector metadata filters.
+          description: Extra vector metadata filters.
       additionalProperties: false
 
     Document:

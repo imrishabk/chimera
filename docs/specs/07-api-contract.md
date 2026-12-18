@@ -284,15 +284,15 @@ Do one mechanical commit:
 
 ## 10. Checklist
 
-- [ ] Decide and implement `/api/v1` aliasing
-- [ ] Write `docs/openapi.yaml` for all routes
-- [ ] Spectral lint in CI
-- [ ] Add `GET /auth/me`
-- [ ] Add pagination `meta` to list handlers
-- [ ] Add `Idempotency-Key` handling
-- [ ] Document SSE schema
-- [ ] Route-vs-OpenAPI contract test
+- [x] Decide and implement `/api/v1` aliasing
+- [x] Write `docs/openapi.yaml` for all routes
+- [x] Spectral lint in CI
+- [x] Add `GET /auth/me`
+- [x] Add pagination `meta` to list handlers
+- [x] Add `Idempotency-Key` handling
+- [x] Document SSE schema
+- [x] Route-vs-OpenAPI contract test
 - [ ] Error catalog doc + tests
-- [ ] Module path rename commit
-- [ ] README rewrite + architecture/development/security docs
+- [x] Module path rename commit
+- [x] README rewrite + architecture/development/security docs
 - [ ] Update ingestion spec status to implemented
