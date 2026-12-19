@@ -356,7 +356,7 @@ func TestNextRunValidation(t *testing.T) {
 		"*/15 * * * *": nil,
 		"@daily":       nil,
 	} {
-		if _, err := nextRun(spec, "UTC", base); !errors.Is(err, want) && !(want == nil && err == nil) {
+		if _, err := nextRun(spec, "UTC", base); !errors.Is(err, want) && (want != nil || err != nil) {
 			t.Errorf("%q: want %v got %v", spec, want, err)
 		}
 	}

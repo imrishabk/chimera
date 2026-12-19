@@ -28,7 +28,7 @@ func TestIdempotencyReplaysSuccess(t *testing.T) {
 		n := atomic.AddInt32(&calls, 1)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)
-		w.Write([]byte(`{"n":` + string(rune('0'+n)) + `}`))
+		_, _ = w.Write([]byte(`{"n":` + string(rune('0'+n)) + `}`))
 	}))
 	user := uuid.New()
 	first := httptest.NewRecorder()

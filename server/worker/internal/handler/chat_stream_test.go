@@ -75,7 +75,7 @@ func TestChatStreamEmitsMetaTokensAndDone(t *testing.T) {
 	meta := strings.Index(body, "event: meta\n")
 	token := strings.Index(body, `"token":"Hello [Source 1]"`)
 	done := strings.Index(body, "event: done\n")
-	if meta < 0 || token < 0 || done < 0 || !(meta < token && token < done) {
+	if meta < 0 || token < 0 || done < 0 || meta >= token || token >= done {
 		t.Fatalf("frames out of order or missing:\n%s", body)
 	}
 	if !strings.Contains(body, `"content":"evidence"`) {

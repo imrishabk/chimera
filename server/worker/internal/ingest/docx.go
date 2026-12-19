@@ -40,7 +40,7 @@ func (e DOCXExtractor) Extract(_ context.Context, f OpenedFile) (MarkdownDoc, er
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "cannot open staged file", Err: err}
 	}
-	defer fh.Close()
+	defer func() { _ = fh.Close() }()
 	fi, err := fh.Stat()
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "stat failed", Err: err}
@@ -83,7 +83,7 @@ func (e DOCXExtractor) Extract(_ context.Context, f OpenedFile) (MarkdownDoc, er
 	if docXML == nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "docx missing word/document.xml"}
 	}
-	defer docXML.Close()
+	defer func() { _ = docXML.Close() }()
 	paras, tables, err := parseDocxXML(io.LimitReader(docXML, 50*1024*1024))
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "docx xml parse failed", Err: err}

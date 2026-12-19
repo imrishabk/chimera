@@ -138,7 +138,7 @@ func TestFetchBlocksPrivateTargets(t *testing.T) {
 func TestFetchRejectsOversize(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		w.Write(make([]byte, 2048))
+		_, _ = w.Write(make([]byte, 2048))
 	}))
 	defer srv.Close()
 	opts := DefaultFetchOptions()
@@ -153,7 +153,7 @@ func TestFetchRejectsOversize(t *testing.T) {
 func TestFetchHappyPath(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		w.Write([]byte("<html><head><title>T</title></head><body><p>Hello fetch body content here.</p></body></html>"))
+		_, _ = w.Write([]byte("<html><head><title>T</title></head><body><p>Hello fetch body content here.</p></body></html>"))
 	}))
 	defer srv.Close()
 	opts := DefaultFetchOptions()

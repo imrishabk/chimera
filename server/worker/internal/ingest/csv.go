@@ -37,7 +37,7 @@ func (e CSVExtractor) Extract(_ context.Context, f OpenedFile) (MarkdownDoc, err
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "cannot open staged file", Err: err}
 	}
-	defer fh.Close()
+	defer func() { _ = fh.Close() }()
 	head := make([]byte, 4096)
 	n, _ := fh.ReadAt(head, 0)
 	delim := sniffDelimiter(head[:n])

@@ -179,7 +179,7 @@ func (h *AgentHandler) Events(w http.ResponseWriter, r *http.Request) error {
 				return nil
 			}
 		} else if time.Since(lastBeat) > 15*time.Second {
-			fmt.Fprint(w, ": keep-alive\n\n")
+			_, _ = fmt.Fprint(w, ": keep-alive\n\n")
 			sse.flush()
 			lastBeat = time.Now()
 		}

@@ -130,7 +130,9 @@ jobs:
 
       - name: buf breaking
         if: github.event_name == 'pull_request'
-        run: buf breaking proto --against ".git#branch=${{ github.base_ref }}"
+        # Compare against the PR's base branch on the remote; the checkout has
+        # no local branch of that name.
+        run: buf breaking proto --against "https://github.com/${{ github.repository }}.git#branch=${{ github.base_ref }},subdir=proto"
 
   openapi:
     name: openapi
@@ -210,8 +212,11 @@ jobs:
       - name: pip-audit
         run: |
           cd server/ai-core
-          uv export --frozen --no-dev --no-hashes --format requirements-txt > /tmp/requirements.txt
-          uvx pip-audit -r /tmp/requirements.txt
+          # orjson is excluded from installs by an override in pyproject.toml
+          # (never-true marker); pip-audit ignores markers, so leave it out.
+          uv export --frozen --no-dev --no-emit-package orjson --format requirements-txt > /tmp/requirements.txt
+          # Audit exactly the locked, hashed pins; do not re-resolve.
+          uvx pip-audit --require-hashes --disable-pip -r /tmp/requirements.txt
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -220,7 +225,9 @@ jobs:
       - name: bun audit
         run: |
           cd client
-          bun audit
+          # Fail on high/critical. Remaining moderate findings are build-time
+          # only (css-what via astro > svgo, processing our own SVGs).
+          bun audit --audit-level=high
 
       - name: trivy filesystem scan
         uses: aquasecurity/trivy-action@v0.36.0

@@ -169,7 +169,7 @@ func sniffStaged(path string) string {
 	if err != nil {
 		return "application/octet-stream"
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	head := make([]byte, 512)
 	n, _ := f.Read(head)
 	if n == 0 {

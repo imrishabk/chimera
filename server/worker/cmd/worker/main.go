@@ -215,7 +215,7 @@ func runHealthcheck() int {
 			continue
 		}
 		status := resp.StatusCode
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		if status == http.StatusOK {
 			return 0
 		}

@@ -59,7 +59,7 @@ func ValidateFile(filename, mime string, size int64, maxBytesPerFile int64) (str
 	baseMIME = strings.TrimSpace(strings.ToLower(baseMIME))
 	if mime != "" && !allowedMIME[mime] && !allowedMIME[baseMIME] && !strings.HasPrefix(baseMIME, "text/") {
 		// Allow text/* with matching ext as fallback; else reject.
-		if !((ext == ".txt" || ext == ".md" || ext == ".markdown") && strings.HasPrefix(baseMIME, "text/")) {
+		if (ext != ".txt" && ext != ".md" && ext != ".markdown") || !strings.HasPrefix(baseMIME, "text/") {
 			return "", &ExtractionError{Filename: filename, Reason: fmt.Sprintf("mime %q not allowed", mime)}
 		}
 	}

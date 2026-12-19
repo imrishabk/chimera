@@ -39,3 +39,10 @@ ignore = ["E501"]
 asyncio_mode = "auto"
 testpaths = ["tests"]
 pythonpath = [".", "tests", "grpc_gen/generated"]
+
+[tool.uv]
+# orjson has unfixed memory-safety advisories (PYSEC-2026-4403..4406) and
+# nothing here needs it: its only importer is langsmith, which falls back to
+# the standard-library json module when orjson is absent. The impossible
+# marker keeps it out of the lockfile and the image.
+override-dependencies = ["orjson; sys_platform == 'never'"]

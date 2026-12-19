@@ -60,7 +60,7 @@ func TestEnqueueURLsDisabledByDefault(t *testing.T) {
 func TestEnqueueURLsHappyPath(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
-		w.Write([]byte("<html><head><title>Fetched</title></head><body><p>Fetched url body content for rag ingestion test.</p></body></html>"))
+		_, _ = w.Write([]byte("<html><head><title>Fetched</title></head><body><p>Fetched url body content for rag ingestion test.</p></body></html>"))
 	}))
 	defer srv.Close()
 	fr := newFakeJobRepo()

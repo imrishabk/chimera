@@ -22,7 +22,7 @@ func (HTMLExtractor) Extract(_ context.Context, f OpenedFile) (MarkdownDoc, erro
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "cannot open staged file", Err: err}
 	}
-	defer fh.Close()
+	defer func() { _ = fh.Close() }()
 	doc, err := html.Parse(fh)
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "html parse failed", Err: err}
@@ -113,8 +113,7 @@ func htmlToMarkdown(root *html.Node) string {
 		b.WriteString(t)
 	}
 	// block renders a node's inline content as one paragraph-ish block.
-	var renderInline func(*html.Node) string
-	renderInline = func(n *html.Node) string {
+	renderInline := func(n *html.Node) string {
 		var sb strings.Builder
 		walk(n, &sb)
 		return sb.String()

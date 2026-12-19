@@ -191,9 +191,9 @@ func (s *sseWriter) event(name string, payload interface{}) {
 		return
 	}
 	if name != "" {
-		fmt.Fprintf(s.w, "event: %s\n", name)
+		_, _ = fmt.Fprintf(s.w, "event: %s\n", name)
 	}
-	fmt.Fprintf(s.w, "data: %s\n\n", data)
+	_, _ = fmt.Fprintf(s.w, "data: %s\n\n", data)
 	if s.flusher != nil {
 		s.flusher.Flush()
 	}
