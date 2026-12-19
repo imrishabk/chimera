@@ -1,0 +1,8 @@
+---
+import AppShell from '../components/layout/AppShell.astro';
+import SettingsApp from '../components/settings/SettingsApp';
+---
+
+<AppShell title="Settings" current="settings">
+  <SettingsApp client:only="react" />
+</AppShell>

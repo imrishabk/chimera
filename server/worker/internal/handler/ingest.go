@@ -1,42 +1,57 @@
 package handler
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
 
-	"github.com/imrishabk/chimera/services/worker/internal/config"
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
-	"github.com/imrishabk/chimera/services/worker/internal/service"
-	appValidator "github.com/imrishabk/chimera/services/worker/internal/validator"
+	"github.com/imrishabk/chimera/server/worker/internal/config"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/service"
+	appValidator "github.com/imrishabk/chimera/server/worker/internal/validator"
 )
 
 type IngestHandler struct {
-	rag service.RAGService
-	job service.IngestJobService
-	cfg config.IngestConfig
+	rag  service.RAGService
+	job  service.IngestJobService
+	chat service.ChatService
+	cfg  config.IngestConfig
 }
 
-func NewIngestHandler(rag service.RAGService) *IngestHandler {
-	return &IngestHandler{rag: rag, cfg: config.LoadIngestConfig()}
+func NewIngestHandler(rag service.RAGService, chat service.ChatService) *IngestHandler {
+	return &IngestHandler{rag: rag, chat: chat, cfg: config.LoadIngestConfig()}
 }
 
-func NewIngestJobHandler(job service.IngestJobService, rag service.RAGService) *IngestHandler {
-	return &IngestHandler{rag: rag, job: job, cfg: config.LoadIngestConfig()}
+func NewIngestJobHandler(job service.IngestJobService, rag service.RAGService, chat service.ChatService) *IngestHandler {
+	return &IngestHandler{rag: rag, job: job, chat: chat, cfg: config.LoadIngestConfig()}
 }
 
-func NewIngestJobHandlerWithConfig(job service.IngestJobService, rag service.RAGService, cfg config.IngestConfig) *IngestHandler {
-	return &IngestHandler{rag: rag, job: job, cfg: cfg}
+func NewIngestJobHandlerWithConfig(job service.IngestJobService, rag service.RAGService, chat service.ChatService, cfg config.IngestConfig) *IngestHandler {
+	return &IngestHandler{rag: rag, job: job, chat: chat, cfg: cfg}
+}
+
+// requireSessionOwner enforces that the caller owns the target session before
+// any ingestion work is queued. Missing and foreign sessions are indistinguishable.
+func (h *IngestHandler) requireSessionOwner(ctx context.Context, userID, sessionID uuid.UUID) error {
+	if h.chat == nil {
+		return appErrs.ErrIngestionSeviceUnavailable
+	}
+	return h.chat.AssertSessionOwner(ctx, userID, sessionID)
 }
 
 func (h *IngestHandler) Push(w http.ResponseWriter, r *http.Request) error {
+	userID, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
+	}
 	var req model.IngestRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		return appErrs.ErrInvalidBody
+	if err := decodeJSON(r, &req); err != nil {
+		return err
 	}
 	if err := appValidator.Validate.Struct(req); err != nil {
 		var valErrs validator.ValidationErrors
@@ -45,9 +60,11 @@ func (h *IngestHandler) Push(w http.ResponseWriter, r *http.Request) error {
 		}
 		return err
 	}
+	if err := h.requireSessionOwner(r.Context(), userID, req.SessionID); err != nil {
+		return err
+	}
 	// if job tracking available, use it; else fallback to direct RAG
 	if h.job != nil {
-		userID := extractUserID(r)
 		job, err := h.job.CreateJob(r.Context(), &req, userID)
 		if err != nil {
 			return err
@@ -65,18 +82,18 @@ func (h *IngestHandler) Get(w http.ResponseWriter, r *http.Request) error {
 	if h.job == nil {
 		return appErrs.ErrIngestionSeviceUnavailable
 	}
-	idStr := r.PathValue("jobId")
+	userID, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
+	}
+	idStr := chi.URLParam(r, "jobId")
 	if idStr == "" {
 		idStr = r.URL.Query().Get("jobId")
 	}
-	// chi fallback
 	if idStr == "" {
-		// try chi URLParam via context
-		if v := r.Context().Value("jobId"); v != nil {
-			idStr = v.(string)
-		}
+		return appErrs.ErrInvalidJobParam
 	}
-	uid, err := parseUUID(idStr, r)
+	uid, err := uuid.Parse(idStr)
 	if err != nil {
 		return appErrs.ErrInvalidJobParam
 	}
@@ -84,47 +101,63 @@ func (h *IngestHandler) Get(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// A job belonging to another user is reported as not found.
+	if job.UserID != userID {
+		return appErrs.ErrIngestionJobNotFound
+	}
 	return writeJSONData(w, http.StatusOK, job)
-}
-
-func extractUserID(r *http.Request) uuid.UUID {
-	if v := r.Header.Get("X-User-Id"); v != "" {
-		if uid, err := uuid.Parse(v); err == nil {
-			return uid
-		}
-	}
-	if v := r.Context().Value("userID"); v != nil {
-		if uid, ok := v.(uuid.UUID); ok {
-			return uid
-		}
-		if s, ok := v.(string); ok {
-			if uid, err := uuid.Parse(s); err == nil {
-				return uid
-			}
-		}
-	}
-	return uuid.Nil
 }
 
 func (h *IngestHandler) List(w http.ResponseWriter, r *http.Request) error {
 	if h.job == nil {
 		return appErrs.ErrIngestionSeviceUnavailable
 	}
-	sidStr := r.URL.Query().Get("session_id")
-	if sidStr == "" {
-		sidStr = r.PathValue("sessionId")
+	userID, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
 	}
-	// chi URLParam fallback for list route
+	sidStr := chi.URLParam(r, "sessionId")
 	if sidStr == "" {
-		sidStr = r.URL.Query().Get("sessionId")
+		sidStr = r.URL.Query().Get("session_id")
 	}
-	uid, err := parseUUID(sidStr, r)
+	if sidStr == "" {
+		return appErrs.ErrInvalidSession
+	}
+	sid, err := uuid.Parse(sidStr)
 	if err != nil {
 		return appErrs.ErrInvalidSession
 	}
-	jobs, err := h.job.ListJobs(r.Context(), uid, 20, 0)
+	if err := h.requireSessionOwner(r.Context(), userID, sid); err != nil {
+		return err
+	}
+	limit, offset, err := pageParams(r)
 	if err != nil {
 		return err
 	}
-	return writeJSONData(w, http.StatusOK, jobs)
+	jobs, err := h.job.ListJobs(r.Context(), sid, limit+1, offset)
+	if err != nil {
+		return err
+	}
+	return writeJSONPage(w, jobs, limit, offset)
+}
+
+// Delete removes a finished ingest job and its vectors (DELETE /ingestion/{jobId}).
+func (h *IngestHandler) Delete(w http.ResponseWriter, r *http.Request) error {
+	if h.job == nil {
+		return appErrs.ErrIngestionSeviceUnavailable
+	}
+	userID, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
+	}
+	jobID, err := uuid.Parse(chi.URLParam(r, "jobId"))
+	if err != nil {
+		return appErrs.ErrInvalidJobParam
+	}
+	// Idempotent (spec 07 §6.3): an already-deleted or foreign job is 204.
+	if err := h.job.DeleteJob(r.Context(), userID, jobID); err != nil && !errors.Is(err, appErrs.ErrIngestionJobNotFound) {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }

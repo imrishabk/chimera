@@ -9,6 +9,7 @@ type Repositories struct {
 	Session     SessionRepository
 	UserSession UserSessionRepository
 	IngestJob   IngestJobRepository
+	Agent       AgentRepository
 }
 
 func New(p *pgxpool.Pool) *Repositories {
@@ -17,5 +18,6 @@ func New(p *pgxpool.Pool) *Repositories {
 		Session:     NewSessionRepository(p),
 		UserSession: NewUserSessionRepository(p),
 		IngestJob:   NewIngestJobRepository(p),
+		Agent:       NewAgentRepository(p),
 	}
 }

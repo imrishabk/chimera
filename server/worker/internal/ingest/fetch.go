@@ -116,7 +116,7 @@ func FetchURL(ctx context.Context, rawURL string, opts FetchOptions) (*FetchedUR
 		}
 		return nil, &ExtractionError{Filename: rawURL, Reason: "fetch failed", Err: err}
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return nil, &ExtractionError{Filename: rawURL, Reason: fmt.Sprintf("fetch returned status %d", resp.StatusCode)}
 	}

@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
-	grpcclient "github.com/imrishabk/chimera/services/worker/internal/grpc/client"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
+	aicorepb "github.com/imrishabk/chimera/server/worker/internal/grpc"
+	grpcclient "github.com/imrishabk/chimera/server/worker/internal/grpc/client"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
 )
 
 type RAGService interface {
@@ -78,6 +78,14 @@ func (s *ragService) IngestDocuments(ctx context.Context, req *model.IngestReque
 		}
 	}
 	return finalResp, nil
+}
+
+// DeleteDocuments removes a session's vectors for the given document IDs.
+func (s *ragService) DeleteDocuments(ctx context.Context, sessionID string, docIDs []string) (*aicorepb.DeleteDocumentsResponse, error) {
+	if s.client == nil {
+		return nil, fmt.Errorf("AI Core unavailable — gRPC client not connected")
+	}
+	return s.client.DeleteDocuments(ctx, sessionID, docIDs)
 }
 
 func (s *ragService) QueryRAG(ctx context.Context, req *model.QueryRequest) (*aicorepb.QueryResponse, error) {

@@ -4,9 +4,10 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/imrishabk/chimera/services/worker/internal/errors"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
-	"github.com/imrishabk/chimera/services/worker/internal/service"
+	"github.com/imrishabk/chimera/server/worker/internal/errors"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/reqctx"
+	"github.com/imrishabk/chimera/server/worker/internal/service"
 )
 
 // Handlers container holds interfaces for all route handlers.
@@ -17,43 +18,49 @@ type Handlers struct {
 	Chat    *ChatHandler
 	Ingest  *IngestHandler
 	Query   *QueryHandler
+	// Ready is wired by main, which owns the DB pool and AI Core client.
+	Ready *ReadyHandler
+	Agent *AgentHandler
 }
 
 func NewHandlers(svc *service.Services) *Handlers {
 	h := &Handlers{
-		Auth:    NewAuthHandler(svc.Auth),
+		Auth:    NewAuthHandler(svc.Auth, svc.Chat),
 		Session: NewSessionHandler(svc.Chat),
 		Chat:    NewChatHandler(svc.Chat),
 	}
+	if svc.Agent != nil {
+		h.Agent = NewAgentHandler(svc.Agent)
+	}
 	if svc.RAG != nil {
 		if svc.IngestJob != nil {
-			h.Ingest = NewIngestJobHandler(svc.IngestJob, svc.RAG)
+			h.Ingest = NewIngestJobHandler(svc.IngestJob, svc.RAG, svc.Chat)
 		} else {
-			h.Ingest = NewIngestHandler(svc.RAG)
+			h.Ingest = NewIngestHandler(svc.RAG, svc.Chat)
 		}
-		h.Query = NewQueryHandler(svc.RAG)
+		h.Query = NewQueryHandler(svc.RAG, svc.Chat)
 	}
 	return h
 }
 
-func writeJSONData[T any](w http.ResponseWriter, status int, data T) error {
-	res := &model.APIResponse[T]{
-		Success: true,
-		Data:    data,
-	}
+func writeJSON(w http.ResponseWriter, status int, body any) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(res)
+	//nolint:errcheck
+	json.NewEncoder(w).Encode(body)
 	return nil
 }
 
-func writeJSONError(w http.ResponseWriter, err error) {
+func writeJSONData[T any](w http.ResponseWriter, status int, data T) error {
+	return writeJSON(w, status, &model.APIResponse[T]{Success: true, Data: data})
+}
+
+func writeJSONError(w http.ResponseWriter, r *http.Request, err error) {
 	status, errs := errors.StatusAndErrorMsg(err)
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(&model.APIErrorResponse{
-		Success: false,
-		Error:   errs,
+	_ = writeJSON(w, status, &model.APIErrorResponse{
+		Success:   false,
+		Error:     errs,
+		RequestID: reqctx.ID(r.Context()),
 	})
 }
 
@@ -61,6 +68,6 @@ type AppHandler func(w http.ResponseWriter, r *http.Request) error
 
 func (fn AppHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := fn(w, r); err != nil {
-		writeJSONError(w, err)
+		writeJSONError(w, r, err)
 	}
 }

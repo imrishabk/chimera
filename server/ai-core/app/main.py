@@ -3,35 +3,42 @@ import signal
 import sys
 
 import structlog
-from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from app.core.config import get_settings
+from app.core.logging import configure_logging
 from app.grpc.server import serve_grpc
-from app.services.chat_history import ensure_chat_history_table
-from app.services.vector_store import ensure_docs_table
+from app.migrate import pending_versions
+from app.services.db import close_pool
+from app.services.vector_store import verify_embedding_dimension
 
 logger = structlog.get_logger()
 
 
+async def validate_startup() -> None:
+    """Fail fast on a stale schema or an embedding-dimension mismatch."""
+    pending = await pending_versions()
+    if pending:
+        raise RuntimeError(
+            "pending migrations: "
+            + ", ".join(pending)
+            + "; run `python -m app.migrate` before starting AI Core"
+        )
+    await verify_embedding_dimension()
+
+
 async def main():
+    configure_logging()
     settings = get_settings()
     logger.info("Starting AI Core service", version=settings.version)
 
-    # setup the tables in here
-    for ensure_coro in (ensure_chat_history_table(), ensure_docs_table()):
-        try:
-            await ensure_coro
-        except (ProgrammingError, OperationalError) as e:
-            if not "already exists" in str(e):
-                raise
-            logger.info("Table already exists, skipping", function=ensure_coro.__name__)
-        except Exception as e:  # noqa
-            logger.error("Failed to initialize tables/database", error=e)
-            sys.exit(1)
-        else:
-            logger.info("Synced the table", function=ensure_coro.__name__)
+    try:
+        await validate_startup()
+    except Exception as exc:  # noqa: BLE001
+        logger.error("Startup validation failed", error=str(exc))
+        await close_pool()
+        sys.exit(1)
 
-    server = await serve_grpc(port=settings.grpc_port)
+    server = await serve_grpc(port=settings.grpc_port, settings=settings)
 
     stop_event = asyncio.Event()
 
@@ -46,6 +53,7 @@ async def main():
     await stop_event.wait()
     logger.info("Shutting down AI Core service")
     await server.stop(grace=5)
+    await close_pool()
     logger.info("gRPC server stopped")
 
 

@@ -1,0 +1,4 @@
+# Spectral ruleset used by the CI openapi job.
+# Extends the standard OpenAPI rules; tune here rather than in the workflow.
+extends:
+  - "spectral:oas"

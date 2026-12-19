@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	aicorepb "github.com/imrishabk/chimera/services/worker/internal/grpc"
-	"github.com/imrishabk/chimera/services/worker/internal/config"
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	"github.com/imrishabk/chimera/services/worker/internal/ingest"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/config"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	aicorepb "github.com/imrishabk/chimera/server/worker/internal/grpc"
+	"github.com/imrishabk/chimera/server/worker/internal/ingest"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
 )
 
 type fakeJobRepo struct {
@@ -176,4 +176,23 @@ func TestEnqueueUploadAllFail(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+func (f *fakeJobRepo) SetDocIDs(_ context.Context, id uuid.UUID, ids []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if j, ok := f.jobs[id]; ok {
+		j.DocIDs = append([]string(nil), ids...)
+	}
+	return nil
+}
+
+func (f *fakeJobRepo) Delete(_ context.Context, id uuid.UUID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.jobs[id]; !ok {
+		return appErrs.ErrIngestionJobNotFound
+	}
+	delete(f.jobs, id)
+	return nil
 }

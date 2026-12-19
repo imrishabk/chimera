@@ -7,7 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
 )
 
 // FetchRequest enqueues server-side URL fetching + ingestion.
@@ -45,7 +45,13 @@ func (h *IngestHandler) FetchURLs(w http.ResponseWriter, r *http.Request) error 
 			return appErrs.ErrInvalidUpload
 		}
 	}
-	userID := extractUserID(r)
+	userID, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
+	}
+	if err := h.requireSessionOwner(r.Context(), userID, req.SessionID); err != nil {
+		return err
+	}
 	job, err := h.job.EnqueueURLs(r.Context(), req.SessionID, userID, req.URLs, strings.TrimSpace(req.PageTitle))
 	if err != nil {
 		msg := err.Error()

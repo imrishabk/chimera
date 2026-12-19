@@ -46,7 +46,7 @@ func (e PPTXExtractor) Extract(_ context.Context, f OpenedFile) (MarkdownDoc, er
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "cannot open staged file", Err: err}
 	}
-	defer fh.Close()
+	defer func() { _ = fh.Close() }()
 	fi, err := fh.Stat()
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "stat failed", Err: err}
@@ -105,7 +105,7 @@ func (e PPTXExtractor) Extract(_ context.Context, f OpenedFile) (MarkdownDoc, er
 		if i > 0 {
 			b.WriteString("\n\n")
 		}
-		b.WriteString(fmt.Sprintf("## Slide %d\n\n", n))
+		fmt.Fprintf(&b, "## Slide %d\n\n", n)
 		for _, p := range paras {
 			t := strings.TrimSpace(p.text)
 			if t == "" {
@@ -145,9 +145,9 @@ func parseSlideXML(r io.Reader) ([]slidePara, error) {
 	dec := xml.NewDecoder(r)
 	var paras []slidePara
 	var (
-		inP, inT  bool
-		isList    bool
-		curText   strings.Builder
+		inP, inT bool
+		isList   bool
+		curText  strings.Builder
 	)
 	flush := func() {
 		t := strings.TrimSpace(curText.String())

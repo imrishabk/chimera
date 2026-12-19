@@ -38,6 +38,14 @@ func (e *UnauthorizedError) Error() string      { return e.msg }
 func (e *UnauthorizedError) StatusCode() int    { return http.StatusUnauthorized }
 func (e *UnauthorizedError) Messages() []string { return []string{e.msg} }
 
+type ForbiddenError struct {
+	msg string
+}
+
+func (e *ForbiddenError) Error() string      { return e.msg }
+func (e *ForbiddenError) StatusCode() int    { return http.StatusForbidden }
+func (e *ForbiddenError) Messages() []string { return []string{e.msg} }
+
 type ValidationError struct {
 	Fields validator.ValidationErrors
 }

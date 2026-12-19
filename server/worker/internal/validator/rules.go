@@ -10,10 +10,10 @@ import (
 var userRegex = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9]*(?:[._-][a-zA-Z0-9]+)*$`)
 
 func registerCustomValidation(v *validator.Validate) {
-	v.RegisterValidation("username", func(fl validator.FieldLevel) bool {
+	mustRegister(v, "username", func(fl validator.FieldLevel) bool {
 		return userRegex.MatchString(fl.Field().String())
 	})
-	v.RegisterValidation("password", func(fl validator.FieldLevel) bool {
+	mustRegister(v, "password", func(fl validator.FieldLevel) bool {
 		s := fl.Field().String()
 
 		if len(s) < 8 {
@@ -34,4 +34,12 @@ func registerCustomValidation(v *validator.Validate) {
 		}
 		return hasUpper && hasLower && hasDigit && hasSpecial
 	})
+}
+
+// mustRegister panics at startup if a custom rule cannot be registered;
+// silently missing validation would let invalid input through.
+func mustRegister(v *validator.Validate, tag string, fn validator.Func) {
+	if err := v.RegisterValidation(tag, fn); err != nil {
+		panic("validator: register " + tag + ": " + err.Error())
+	}
 }

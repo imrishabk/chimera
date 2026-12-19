@@ -32,7 +32,7 @@ func (e PDFExtractor) Extract(ctx context.Context, f OpenedFile) (MarkdownDoc, e
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "cannot open staged file", Err: err}
 	}
-	defer fh.Close()
+	defer func() { _ = fh.Close() }()
 	fi, err := fh.Stat()
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "stat failed", Err: err}
@@ -86,7 +86,7 @@ func (e PDFExtractor) Extract(ctx context.Context, f OpenedFile) (MarkdownDoc, e
 		if buf.Len() > 0 {
 			buf.WriteString("\n\n")
 		}
-		buf.WriteString(fmt.Sprintf("## Page %d\n\n%s", i, pageText))
+		fmt.Fprintf(&buf, "## Page %d\n\n%s", i, pageText)
 		totalChars += len(pageText)
 	}
 	if totalChars == 0 {

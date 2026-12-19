@@ -1,0 +1,14 @@
+---
+import Layout from '../layouts/Layout.astro';
+import AuthAside from '../components/auth/AuthAside.astro';
+import LoginForm from '../components/auth/LoginForm';
+---
+
+<Layout title="Sign in">
+  <div class="auth-shell">
+    <AuthAside mode="login" />
+    <main class="auth-main">
+      <LoginForm client:only="react" />
+    </main>
+  </div>
+</Layout>

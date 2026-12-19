@@ -27,7 +27,7 @@ func (TXTExtractor) Extract(_ context.Context, f OpenedFile) (MarkdownDoc, error
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "cannot open staged file", Err: err}
 	}
-	defer fh.Close()
+	defer func() { _ = fh.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(fh, 2*1024*1024+1))
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "read failed", Err: err}

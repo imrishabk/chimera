@@ -15,6 +15,11 @@ type UpdateUserRequest struct {
 	NewPassword string `json:"new_password" validate:"omitempty,password"`
 }
 
+// DeleteAccountRequest confirms an account deletion with the current password.
+type DeleteAccountRequest struct {
+	Password string `json:"password"`
+}
+
 type LoginRequest struct {
 	Username string `json:"username" validate:"required"`
 	Password string `json:"password" validate:"required"`
@@ -22,7 +27,16 @@ type LoginRequest struct {
 
 type ChatRequest struct {
 	SessionID uuid.UUID `json:"session_id" validate:"required"`
-	Text      string    `json:"input" validate:"required"`
+	Text      string    `json:"input" validate:"required,max=20000"`
+	// RAG grounds the answer in the session's documents. nil means true.
+	RAG    *bool             `json:"rag,omitempty"`
+	K      int32             `json:"k,omitempty" validate:"omitempty,min=1,max=20"`
+	Filter map[string]string `json:"filter,omitempty"`
+}
+
+// UseRAG reports whether the turn should be grounded (default true).
+func (r *ChatRequest) UseRAG() bool {
+	return r.RAG == nil || *r.RAG
 }
 
 type IngestRequest struct {

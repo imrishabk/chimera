@@ -1,0 +1,8 @@
+---
+import AppShell from '../components/layout/AppShell.astro';
+import DashboardApp from '../components/ingest/DashboardApp';
+---
+
+<AppShell title="Ingestion" current="dashboard">
+  <DashboardApp client:only="react" />
+</AppShell>

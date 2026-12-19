@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -14,6 +14,8 @@ type UserSessionRepository interface {
 	RegisterToken(ctx context.Context, token string, userID uuid.UUID, expiresAt time.Time, expired bool) (*model.UserSession, error)
 	SetSessionExpiredByToken(ctx context.Context, token string) (*model.UserSession, error)
 	SetSessionExpiredByUserID(ctx context.Context, userID uuid.UUID) (*model.UserSession, error)
+	// DeleteExpiredBefore removes sessions that expired more than `age` ago.
+	DeleteExpiredBefore(ctx context.Context, age time.Duration) (int64, error)
 }
 
 type userSessionRepository struct {
@@ -96,4 +98,21 @@ func (db *userSessionRepository) SetSessionExpiredByUserID(ctx context.Context, 
 		return nil, err
 	}
 	return &model.UserSession{UserID: userID, Expired: true}, nil
+}
+
+// DeleteExpiredBefore removes rows whose expiry is older than age.
+// It is used by the worker's hourly expired-session cleanup.
+func (db *userSessionRepository) DeleteExpiredBefore(ctx context.Context, age time.Duration) (int64, error) {
+	if age < 0 {
+		age = 0
+	}
+	query := `
+	DELETE FROM user_sessions
+	WHERE expires_at < now() - ($1 * interval '1 second')
+	`
+	tag, err := db.pool.Exec(ctx, query, int64(age.Seconds()))
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }

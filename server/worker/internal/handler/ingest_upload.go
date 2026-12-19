@@ -10,8 +10,8 @@ import (
 
 	"github.com/google/uuid"
 
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	"github.com/imrishabk/chimera/services/worker/internal/ingest"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	"github.com/imrishabk/chimera/server/worker/internal/ingest"
 )
 
 // Upload accepts multipart file uploads, stages them to disk, and enqueues
@@ -143,7 +143,15 @@ func (h *IngestHandler) Upload(w http.ResponseWriter, r *http.Request) error {
 		cleanup()
 		return appErrs.ErrInvalidUpload
 	}
-	userID := extractUserID(r)
+	userID, ok := currentUserID(r)
+	if !ok {
+		cleanup()
+		return appErrs.ErrInvalidToken
+	}
+	if err := h.requireSessionOwner(r.Context(), userID, sessionID); err != nil {
+		cleanup()
+		return err
+	}
 	job, err := h.job.EnqueueUpload(r.Context(), sessionID, userID, files, pageTitle)
 	if err != nil {
 		cleanup()
@@ -161,7 +169,7 @@ func sniffStaged(path string) string {
 	if err != nil {
 		return "application/octet-stream"
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	head := make([]byte, 512)
 	n, _ := f.Read(head)
 	if n == 0 {

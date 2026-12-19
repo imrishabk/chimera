@@ -15,10 +15,13 @@ import (
 	"charm.land/log/v2"
 
 	"github.com/google/uuid"
-	"github.com/imrishabk/chimera/services/worker/internal/config"
-	"github.com/imrishabk/chimera/services/worker/internal/ingest"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
-	"github.com/imrishabk/chimera/services/worker/internal/repo"
+	"github.com/imrishabk/chimera/server/worker/internal/config"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	aicorepb "github.com/imrishabk/chimera/server/worker/internal/grpc"
+	"github.com/imrishabk/chimera/server/worker/internal/ingest"
+	"github.com/imrishabk/chimera/server/worker/internal/metrics"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/repo"
 )
 
 type IngestJobService interface {
@@ -34,6 +37,15 @@ type IngestJobService interface {
 	EnqueueURLs(ctx context.Context, sessionID, userID uuid.UUID, urls []string, pageTitle string) (*model.IngestJob, error)
 	GetJob(ctx context.Context, id uuid.UUID) (*model.IngestJob, error)
 	ListJobs(ctx context.Context, sessionID uuid.UUID, limit, offset int) ([]model.IngestJob, error)
+	// DeleteJob removes a finished job and the vectors it wrote. Only the
+	// job's owner may delete it; others get ErrIngestionJobNotFound.
+	DeleteJob(ctx context.Context, userID, jobID uuid.UUID) error
+}
+
+// documentDeleter is implemented by the RAG service when AI Core supports
+// lifecycle RPCs. Kept separate so RAGService fakes need not implement it.
+type documentDeleter interface {
+	DeleteDocuments(ctx context.Context, sessionID string, docIDs []string) (*aicorepb.DeleteDocumentsResponse, error)
 }
 
 type ingestJobService struct {
@@ -64,6 +76,12 @@ func NewIngestJobServiceWithConfig(jobs repo.IngestJobRepository, rag RAGService
 }
 
 func (s *ingestJobService) CreateJob(ctx context.Context, req *model.IngestRequest, userID uuid.UUID) (*model.IngestJob, error) {
+	// AI Core requires UUID doc_ids. Pasted content and documents without an
+	// ID get one here so the job can later delete exactly what it wrote.
+	if len(req.Documents) == 0 && req.Content != "" {
+		req.Documents = []model.Document{{Content: req.Content, Source: req.Source, SourceType: "text"}}
+	}
+	ensureDocIDs(req.Documents)
 	source := req.Source
 	if source == "" && len(req.Documents) > 0 {
 		source = req.Documents[0].Source
@@ -81,23 +99,27 @@ func (s *ingestJobService) CreateJob(ctx context.Context, req *model.IngestReque
 		DocCount:   len(req.Documents),
 	}
 	created, err := s.jobs.Create(ctx, job)
+	if err == nil {
+		metrics.IngestJobs.WithLabelValues("pending").Inc()
+	}
 	if err != nil {
 		return nil, err
 	}
 	// mark processing
-	if _, err := s.jobs.UpdateStatus(ctx, created.ID, "processing", created.DocCount, ""); err != nil {
+	if _, err := s.updateStatus(ctx, created.ID, "processing", created.DocCount, ""); err != nil {
 		return nil, err
 	}
 	if s.rag == nil {
-		failed, _ := s.jobs.UpdateStatus(ctx, created.ID, "failed", 0, "AI Core unavailable — gRPC client not connected")
+		failed, _ := s.updateStatus(ctx, created.ID, "failed", 0, "AI Core unavailable — gRPC client not connected")
 		return failed, nil
 	}
+	s.recordDocIDs(ctx, created.ID, req.Documents)
 	resp, err := s.rag.IngestDocuments(ctx, req)
 	if err != nil {
-		failed, _ := s.jobs.UpdateStatus(ctx, created.ID, "failed", 0, err.Error())
+		failed, _ := s.updateStatus(ctx, created.ID, "failed", 0, err.Error())
 		return failed, err
 	}
-	return s.jobs.UpdateStatus(ctx, created.ID, "completed", int(resp.Count), resp.Error)
+	return s.updateStatus(ctx, created.ID, "completed", int(resp.Count), resp.Error)
 }
 
 func (s *ingestJobService) EnqueueUpload(ctx context.Context, sessionID, userID uuid.UUID, files []ingest.OpenedFile, pageTitle string) (*model.IngestJob, error) {
@@ -130,6 +152,9 @@ func (s *ingestJobService) EnqueueUpload(ctx context.Context, sessionID, userID 
 		Checksum:   &sum,
 	}
 	created, err := s.jobs.Create(ctx, job)
+	if err == nil {
+		metrics.IngestJobs.WithLabelValues("pending").Inc()
+	}
 	if err != nil {
 		if isDuplicateJob(err) {
 			if existing, ferr := s.jobs.FindBySessionChecksum(ctx, sessionID, sum); ferr == nil {
@@ -142,9 +167,10 @@ func (s *ingestJobService) EnqueueUpload(ctx context.Context, sessionID, userID 
 	}
 	select {
 	case s.sem <- struct{}{}:
+		metrics.IngestQueueDepth.Inc()
 	default:
 		cleanupStaged(files)
-		_, _ = s.jobs.UpdateStatus(context.Background(), created.ID, "failed", 0, "ingestion queue full, try again later")
+		_, _ = s.updateStatus(context.Background(), created.ID, "failed", 0, "ingestion queue full, try again later")
 		return nil, fmt.Errorf("ingestion queue full, try again later")
 	}
 	go s.processUpload(created.ID, sessionID, files, pageTitle)
@@ -230,7 +256,7 @@ func (s *ingestJobService) EnqueueURLs(ctx context.Context, sessionID, userID uu
 	if len(fetchErrs) > 0 {
 		// Record partial fetch failures on the job without failing it;
 		// extraction may still succeed for staged URLs.
-		_, _ = s.jobs.UpdateStatus(ctx, job.ID, job.Status, job.DocCount,
+		_, _ = s.updateStatus(ctx, job.ID, job.Status, job.DocCount,
 			"partial url failures: "+strings.Join(fetchErrs, "; "))
 		job.Error = "partial url failures: " + strings.Join(fetchErrs, "; ")
 	}
@@ -323,19 +349,30 @@ func writeStaged(tmp *os.File, body []byte) (sum string, n int64, err error) {
 }
 
 func (s *ingestJobService) processUpload(jobID, sessionID uuid.UUID, files []ingest.OpenedFile, pageTitle string) {
-	defer func() { <-s.sem }()
+	defer func() {
+		<-s.sem
+		metrics.IngestQueueDepth.Dec()
+	}()
 	defer cleanupStaged(files)
 	start := time.Now()
+	defer func() {
+		// Outcome is whatever status the job ended in.
+		outcome := "unknown"
+		if job, err := s.jobs.Get(context.WithoutCancel(context.Background()), jobID); err == nil {
+			outcome = job.Status
+		}
+		metrics.IngestDuration.WithLabelValues(outcome).Observe(time.Since(start).Seconds())
+	}()
 	bg := context.WithoutCancel(context.Background())
 	ctx, cancel := context.WithTimeout(bg, time.Duration(s.cfg.WorkerTimeoutMin)*time.Minute)
 	defer cancel()
 
-	if _, err := s.jobs.UpdateStatus(ctx, jobID, "processing", len(files), ""); err != nil {
+	if _, err := s.updateStatus(ctx, jobID, "processing", len(files), ""); err != nil {
 		log.Error("ingest: mark processing failed", "job_id", jobID.String(), "error", err)
 		return
 	}
 	if s.rag == nil {
-		_, _ = s.jobs.UpdateStatus(ctx, jobID, "failed", 0, "AI Core unavailable — gRPC client not connected")
+		_, _ = s.updateStatus(ctx, jobID, "failed", 0, "AI Core unavailable — gRPC client not connected")
 		return
 	}
 	extractors := ingest.DefaultExtractors(s.cfg.MaxPagesPDF)
@@ -372,16 +409,18 @@ func (s *ingestJobService) processUpload(jobID, sessionID uuid.UUID, files []ing
 		if len(fileErrs) > 0 {
 			msg = strings.Join(fileErrs, "; ")
 		}
-		_, _ = s.jobs.UpdateStatus(ctx, jobID, "failed", 0, msg)
+		_, _ = s.updateStatus(ctx, jobID, "failed", 0, msg)
 		return
 	}
+	// Record before ingesting so a partial write can still be cleaned up.
+	s.recordDocIDs(ctx, jobID, docs)
 	resp, err := s.rag.IngestDocuments(ctx, &model.IngestRequest{SessionID: sessionID, Documents: docs})
 	if err != nil {
 		msg := err.Error()
 		if len(fileErrs) > 0 {
 			msg = strings.Join(fileErrs, "; ") + " | " + msg
 		}
-		_, _ = s.jobs.UpdateStatus(ctx, jobID, "failed", 0, msg)
+		_, _ = s.updateStatus(ctx, jobID, "failed", 0, msg)
 		log.Error("ingest: rag failed", "job_id", jobID.String(), "error", err)
 		return
 	}
@@ -394,7 +433,7 @@ func (s *ingestJobService) processUpload(jobID, sessionID uuid.UUID, files []ing
 	} else {
 		warn = resp.Error
 	}
-	updated, err := s.jobs.UpdateStatus(ctx, jobID, "completed", int(resp.Count), warn)
+	updated, err := s.updateStatus(ctx, jobID, "completed", int(resp.Count), warn)
 	_ = updated
 	if err != nil {
 		log.Error("ingest: mark completed failed", "job_id", jobID.String(), "error", err)
@@ -438,4 +477,77 @@ func (s *ingestJobService) ListJobs(ctx context.Context, sessionID uuid.UUID, li
 		limit = 20
 	}
 	return s.jobs.ListBySession(ctx, sessionID, limit, offset)
+}
+
+// ensureDocIDs gives every document without one a fresh UUID doc_id. Chunks
+// of one document share an ID, so only empty IDs are filled.
+func ensureDocIDs(docs []model.Document) {
+	for i := range docs {
+		if strings.TrimSpace(docs[i].DocID) == "" {
+			docs[i].DocID = uuid.NewString()
+		}
+	}
+}
+
+// uniqueDocIDs returns the distinct doc_ids in first-seen order.
+func uniqueDocIDs(docs []model.Document) []string {
+	seen := make(map[string]struct{}, len(docs))
+	ids := make([]string, 0, len(docs))
+	for _, d := range docs {
+		if d.DocID == "" {
+			continue
+		}
+		if _, ok := seen[d.DocID]; ok {
+			continue
+		}
+		seen[d.DocID] = struct{}{}
+		ids = append(ids, d.DocID)
+	}
+	return ids
+}
+
+func (s *ingestJobService) recordDocIDs(ctx context.Context, jobID uuid.UUID, docs []model.Document) {
+	if err := s.jobs.SetDocIDs(ctx, jobID, uniqueDocIDs(docs)); err != nil {
+		log.Warn("ingest: record doc ids failed", "job_id", jobID.String(), "error", err)
+	}
+}
+
+func (s *ingestJobService) DeleteJob(ctx context.Context, userID, jobID uuid.UUID) error {
+	job, err := s.jobs.Get(ctx, jobID)
+	if err != nil || job.UserID != userID {
+		return appErrs.ErrIngestionJobNotFound
+	}
+	if isActiveJob(job.Status) {
+		return appErrs.ErrJobStillRunning
+	}
+	if len(job.DocIDs) > 0 {
+		deleter, ok := s.rag.(documentDeleter)
+		if !ok || deleter == nil {
+			return appErrs.ErrAICoreUnavailable
+		}
+		resp, err := deleter.DeleteDocuments(ctx, job.SessionID.String(), job.DocIDs)
+		if err != nil || (resp != nil && !resp.GetSuccess()) {
+			log.Warn("ingest: delete vectors failed", "job_id", jobID.String(), "error", err)
+			return appErrs.ErrAICoreUnavailable
+		}
+		log.Info("ingest: job vectors deleted", "job_id", jobID.String(), "vectors", resp.GetVectorsDeleted())
+	}
+	return s.jobs.Delete(ctx, jobID)
+}
+
+func isActiveJob(status string) bool {
+	switch status {
+	case "pending", "processing":
+		return true
+	}
+	return false
+}
+
+// updateStatus persists a job transition and counts it for metrics.
+func (s *ingestJobService) updateStatus(ctx context.Context, id uuid.UUID, status string, docCount int, errMsg string) (*model.IngestJob, error) {
+	job, err := s.jobs.UpdateStatus(ctx, id, status, docCount, errMsg)
+	if err == nil {
+		metrics.IngestJobs.WithLabelValues(status).Inc()
+	}
+	return job, err
 }

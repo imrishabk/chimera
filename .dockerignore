@@ -1,0 +1,28 @@
+# Build context for the AI Core image (see docker-compose.yml).
+# AI Core only needs proto/ and server/ai-core/, so keep the context small.
+
+.git
+.github
+.freebuff
+
+.env
+.env.*
+!.env.example
+
+docs/
+README.md
+CONTRIBUTING.md
+LICENSE
+
+client/
+server/worker/
+
+**/.venv
+**/node_modules
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.ruff_cache
+
+*.log
+.DS_Store

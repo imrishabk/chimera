@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -11,23 +11,68 @@ import (
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
 
-	appErrs "github.com/imrishabk/chimera/services/worker/internal/errors"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
-	"github.com/imrishabk/chimera/services/worker/internal/service"
-	appValidator "github.com/imrishabk/chimera/services/worker/internal/validator"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/service"
+	appValidator "github.com/imrishabk/chimera/server/worker/internal/validator"
 )
 
 type AuthHandler struct {
 	svc service.AuthService
+	// accounts performs the data cascade for account deletion. Optional so
+	// handler tests that do not exercise deletion can omit it.
+	accounts accountDeleter
 }
 
-func NewAuthHandler(svc service.AuthService) *AuthHandler {
-	return &AuthHandler{svc: svc}
+type accountDeleter interface {
+	DeleteAccount(c context.Context, userID uuid.UUID) error
+}
+
+func NewAuthHandler(svc service.AuthService, accounts ...accountDeleter) *AuthHandler {
+	h := &AuthHandler{svc: svc}
+	if len(accounts) > 0 {
+		h.accounts = accounts[0]
+	}
+	return h
+}
+
+// DeleteUser permanently deletes the caller's account and all of its data
+// (DELETE /auth/{userId}). The current password is required.
+func (h *AuthHandler) DeleteUser(w http.ResponseWriter, r *http.Request) error {
+	callerID, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
+	}
+	uid, err := uuid.Parse(chi.URLParam(r, "userId"))
+	if err != nil {
+		return appErrs.ErrInvalidUser
+	}
+	if uid != callerID {
+		return appErrs.ErrForbidden
+	}
+	var body model.DeleteAccountRequest
+	if err := decodeJSON(r, &body); err != nil {
+		return err
+	}
+	if body.Password == "" {
+		return appErrs.ErrPasswordRequired
+	}
+	if err := h.svc.VerifyPassword(r.Context(), uid, body.Password); err != nil {
+		return err
+	}
+	if h.accounts == nil {
+		return appErrs.ErrAICoreUnavailable
+	}
+	if err := h.accounts.DeleteAccount(r.Context(), uid); err != nil {
+		return err
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }
 
 func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) error {
 	var req model.RegisterRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(r, &req); err != nil {
 		return err
 	}
 	if err := appValidator.Validate.Struct(req); err != nil {
@@ -46,8 +91,8 @@ func (h *AuthHandler) Register(w http.ResponseWriter, r *http.Request) error {
 
 func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) error {
 	var req model.LoginRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		return appErrs.ErrInvalidBody
+	if err := decodeJSON(r, &req); err != nil {
+		return err
 	}
 	if err := appValidator.Validate.Struct(req); err != nil {
 		var valErrs validator.ValidationErrors
@@ -64,10 +109,13 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) error {
-	userID := chi.URLParam(r, "userId")
+	callerID, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
+	}
 	var req model.UpdateUserRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		return appErrs.ErrInvalidBody
+	if err := decodeJSON(r, &req); err != nil {
+		return err
 	}
 	if err := appValidator.Validate.Struct(req); err != nil {
 		var valErrs validator.ValidationErrors
@@ -76,12 +124,16 @@ func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) error {
 		}
 		return err
 	}
-	if req.OldPassword == req.NewPassword {
+	if req.NewPassword != "" && req.OldPassword == req.NewPassword {
 		return appErrs.ErrSamePassword
 	}
-	uid, err := parseUUID(userID, r)
+	uid, err := parseUUID(chi.URLParam(r, "userId"), r)
 	if err != nil {
 		return appErrs.ErrInvalidUser
+	}
+	// A caller may only modify their own account.
+	if uid != callerID {
+		return appErrs.ErrForbidden
 	}
 	u, err := h.svc.UpdateUser(r.Context(), uid, &req)
 	if err != nil {
@@ -90,16 +142,26 @@ func (h *AuthHandler) UpdateUser(w http.ResponseWriter, r *http.Request) error {
 	return writeJSONData(w, http.StatusOK, u)
 }
 
-func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) error {
-	token := r.Header.Get("X-User-Token")
-	if token == "" {
-		token = r.Header.Get("Authorization")
+// Me returns the authenticated user's profile.
+func (h *AuthHandler) Me(w http.ResponseWriter, r *http.Request) error {
+	uid, ok := currentUserID(r)
+	if !ok {
+		return appErrs.ErrInvalidToken
 	}
+	u, err := h.svc.GetUser(r.Context(), uid)
+	if err != nil {
+		return err
+	}
+	return writeJSONData(w, http.StatusOK, u)
+}
+
+func (h *AuthHandler) Refresh(w http.ResponseWriter, r *http.Request) error {
+	token := extractToken(r)
 	var req struct {
 		ExpiresAt string `json:"expires_at"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		return appErrs.ErrInvalidBody
+	if err := decodeJSON(r, &req); err != nil {
+		return err
 	}
 	newToken, err := h.svc.RefreshUserSession(r.Context(), token, parseExpiry(req.ExpiresAt))
 	if err != nil {

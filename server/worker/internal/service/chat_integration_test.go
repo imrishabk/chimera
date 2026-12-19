@@ -7,8 +7,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/imrishabk/chimera/services/worker/internal/model"
-	"github.com/imrishabk/chimera/services/worker/internal/repo"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/repo"
 )
 
 func initializeRepoForTest(t *testing.T) *repo.Repositories {
@@ -49,7 +49,7 @@ func TestChatServiceIntegration(t *testing.T) {
 		Text:      "integration test message",
 	}
 
-	_, err := svc.CreateChat(context.Background(), req)
+	_, err := svc.CreateChat(context.Background(), uuid.MustParse("00000000-0000-0000-0000-000000000002"), req)
 	if err != nil {
 		t.Logf("CreateChat call result (expected error if DB/gRPC unavailable): %v", err)
 	} else {

@@ -1,0 +1,42 @@
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v4.6.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+        args: [--allow-multiple-documents]
+      - id: check-merge-conflict
+      - id: detect-private-key
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+
+  - repo: local
+    hooks:
+      - id: gofmt
+        name: gofmt
+        entry: gofmt -w
+        language: system
+        files: \.go$
+      - id: go-vet
+        name: go vet
+        entry: bash -c 'cd server/worker && go vet ./...'
+        language: system
+        pass_filenames: false
+        files: ^server/worker/.*\.go$
+      - id: ruff
+        name: ruff
+        entry: uvx ruff check --fix
+        language: system
+        files: ^server/ai-core/.*\.py$
+      - id: ruff-format
+        name: ruff format
+        entry: uvx ruff format
+        language: system
+        files: ^server/ai-core/.*\.py$
+      - id: buf-lint
+        name: buf lint
+        entry: buf lint proto
+        language: system
+        pass_filenames: false
+        files: ^proto/.*\.proto$

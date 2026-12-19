@@ -15,8 +15,8 @@ import (
 // numbered/bullet paragraphs -> "- ", tables -> GFM tables.
 // Images, footnotes, headers/footers are dropped in v1.
 type DOCXExtractor struct {
-	MaxEntries       int   // default 1000
-	MaxUncompressed  int64 // default 200MB
+	MaxEntries      int   // default 1000
+	MaxUncompressed int64 // default 200MB
 }
 
 func (DOCXExtractor) Supports(mime, ext string) bool {
@@ -40,7 +40,7 @@ func (e DOCXExtractor) Extract(_ context.Context, f OpenedFile) (MarkdownDoc, er
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "cannot open staged file", Err: err}
 	}
-	defer fh.Close()
+	defer func() { _ = fh.Close() }()
 	fi, err := fh.Stat()
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "stat failed", Err: err}
@@ -83,7 +83,7 @@ func (e DOCXExtractor) Extract(_ context.Context, f OpenedFile) (MarkdownDoc, er
 	if docXML == nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "docx missing word/document.xml"}
 	}
-	defer docXML.Close()
+	defer func() { _ = docXML.Close() }()
 	paras, tables, err := parseDocxXML(io.LimitReader(docXML, 50*1024*1024))
 	if err != nil {
 		return MarkdownDoc{}, &ExtractionError{Filename: f.Filename, Reason: "docx xml parse failed", Err: err}
@@ -183,15 +183,15 @@ func parseDocxXML(r io.Reader) ([]mdBlock, int, error) {
 	var blocks []mdBlock
 	tableCount := 0
 	var (
-		inP, inR, inT, inTbl, inTr, inTc     bool
-		inB, inI, inPStyle, inNumPr          bool
-		curBold, curItalic                   bool
-		curText                              strings.Builder
-		curStyle                             string
-		curIsList                            bool
-		curTable                             [][]string
-		curRow                               []string
-		curCell                              strings.Builder
+		inP, inR, inT, inTbl, inTr, inTc bool
+		inB, inI, inPStyle, inNumPr      bool
+		curBold, curItalic               bool
+		curText                          strings.Builder
+		curStyle                         string
+		curIsList                        bool
+		curTable                         [][]string
+		curRow                           []string
+		curCell                          strings.Builder
 	)
 	flushParagraph := func() {
 		t := curText.String()

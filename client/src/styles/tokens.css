@@ -1,0 +1,86 @@
+/* Chimera design tokens — a research desk, not a dashboard. */
+
+:root {
+  color-scheme: light;
+
+  /* Paper & ink */
+  --paper: #f5f2e9;
+  --paper-2: #ece7da;
+  --paper-3: #e4ddcc;
+  --ink: #171614;
+  --ink-2: #4a463d;
+  --ink-3: #736c5c;
+  --rule: #d6cfbf;
+  --rule-strong: #b9b09c;
+
+  /* Accents */
+  --oxblood: #6e2b2b;
+  --oxblood-ink: #fbf7ef;
+  --moss: #3f5a4a;
+  --signal: #b7791f;
+  --danger: #8c2f2f;
+  --focus: #2f6f8f;
+
+  /* Tints (used sparingly) */
+  --oxblood-wash: rgba(110, 43, 43, 0.07);
+  --moss-wash: rgba(63, 90, 74, 0.09);
+  --signal-wash: rgba(183, 121, 31, 0.1);
+  --danger-wash: rgba(140, 47, 47, 0.08);
+  --focus-wash: rgba(47, 111, 143, 0.08);
+
+  /* Type */
+  --font-ui: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', ui-sans-serif,
+    system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-reading: 'Source Serif 4 Variable', 'Source Serif 4', 'Iowan Old Style',
+    Georgia, 'Times New Roman', serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace,
+    'SFMono-Regular', Menlo, monospace;
+
+  --step-xs: 0.75rem;
+  --step-sm: 0.875rem;
+  --step-base: 1rem;
+  --step-md: 1.125rem;
+  --step-lg: 1.375rem;
+  --step-xl: 1.75rem;
+  --step-2xl: 2.25rem;
+  --step-3xl: 3rem;
+
+  /* Geometry */
+  --radius: 2px;
+  --topbar-h: 56px;
+  --rail-w: 260px;
+  --sources-w: 320px;
+  --reading-measure: 68ch;
+
+  /* Motion */
+  --ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --dur-fast: 120ms;
+  --dur: 220ms;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --paper: #14130f;
+  --paper-2: #1d1b16;
+  --paper-3: #27241d;
+  --ink: #ede8db;
+  --ink-2: #bcb5a5;
+  --ink-3: #8d8677;
+  --rule: #343026;
+  --rule-strong: #4b4537;
+
+  /* Accents desaturated ~10% for night reading. */
+  --oxblood: #7d3a3a;
+  --oxblood-ink: #f7efe4;
+  --moss: #4c6757;
+  --signal: #b98a3e;
+  --danger: #9c4040;
+  --focus: #4b88a8;
+
+  --oxblood-wash: rgba(125, 58, 58, 0.16);
+  --moss-wash: rgba(76, 103, 87, 0.16);
+  --signal-wash: rgba(185, 138, 62, 0.14);
+  --danger-wash: rgba(156, 64, 64, 0.15);
+  --focus-wash: rgba(75, 136, 168, 0.14);
+}

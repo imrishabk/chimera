@@ -1,4 +1,16 @@
 version: v2
 lint:
   use:
-    - DEFAULT
+    - STANDARD
+  # The contract predates buf's per-RPC message naming. Renaming messages
+  # would break every client, so these two naming rules are exempt.
+  except:
+    - RPC_REQUEST_STANDARD_NAME
+    - RPC_RESPONSE_STANDARD_NAME
+    - RPC_REQUEST_RESPONSE_UNIQUE
+breaking:
+  # The contract's consumers are generated stubs in this repo (Go worker,
+  # Python AI Core), so what must not break is the wire/JSON encoding.
+  # Source-level options such as go_package may change with the codebase.
+  use:
+    - WIRE_JSON

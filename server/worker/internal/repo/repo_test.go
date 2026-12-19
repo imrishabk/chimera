@@ -8,8 +8,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/imrishabk/chimera/services/worker/internal/database"
-	"github.com/imrishabk/chimera/services/worker/internal/model"
+	"github.com/imrishabk/chimera/server/worker/internal/database"
+	appErrs "github.com/imrishabk/chimera/server/worker/internal/errors"
+	"github.com/imrishabk/chimera/server/worker/internal/model"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -101,5 +102,71 @@ func TestIngestJobRepoCRUD(t *testing.T) {
 	}
 	if updated.Status != "completed" || updated.DocCount != 5 {
 		t.Errorf("update mismatch %+v", updated)
+	}
+}
+
+func TestSessionRepoLifecycle(t *testing.T) {
+	pool := testPool(t)
+	defer pool.Close()
+	ctx := context.Background()
+	ur := NewUserRepository(pool)
+	sr := NewSessionRepository(pool)
+	uniq := uuid.New().String()[:8]
+	u, err := ur.CreateUser(ctx, "life_"+uniq, "life_"+uniq+"@example.com", "hash")
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+
+	empty, err := sr.ListSessionByUserID(ctx, u.ID, 10, 0)
+	if err != nil || len(empty) != 0 {
+		t.Fatalf("new user should list zero sessions without error, got %v %v", empty, err)
+	}
+
+	first, err := sr.CreateSession(ctx, u.ID)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	second, err := sr.CreateSession(ctx, u.ID)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if first.Title != "" || first.UpdatedAt.IsZero() {
+		t.Fatalf("new session should be untitled with updated_at: %+v", first)
+	}
+
+	if err := sr.SetTitleIfEmpty(ctx, first.ID, "First question"); err != nil {
+		t.Fatalf("set title: %v", err)
+	}
+	if err := sr.SetTitleIfEmpty(ctx, first.ID, "Ignored"); err != nil {
+		t.Fatalf("set title again: %v", err)
+	}
+	got, err := sr.FetchSession(ctx, first.ID)
+	if err != nil || got.Title != "First question" {
+		t.Fatalf("title should be set once, got %+v %v", got, err)
+	}
+
+	list, err := sr.ListSessionByUserID(ctx, u.ID, 10, 0)
+	if err != nil || len(list) != 2 || list[0].ID != first.ID {
+		t.Fatalf("most recently active session should be first: %+v %v", list, err)
+	}
+
+	renamed, err := sr.UpdateTitle(ctx, second.ID, "Renamed")
+	if err != nil || renamed.Title != "Renamed" {
+		t.Fatalf("rename: %+v %v", renamed, err)
+	}
+
+	jr := NewIngestJobRepository(pool)
+	if _, err := jr.Create(ctx, &model.IngestJob{SessionID: second.ID, UserID: u.ID, Status: "pending", Source: "x"}); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+	if err := sr.DeleteSession(ctx, second.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if err := sr.DeleteSession(ctx, second.ID); err != appErrs.ErrSessionNotFound {
+		t.Fatalf("second delete should be not found, got %v", err)
+	}
+	var jobs int
+	if err := pool.QueryRow(ctx, `SELECT COUNT(*) FROM ingest_jobs WHERE session_id = $1`, second.ID).Scan(&jobs); err != nil || jobs != 0 {
+		t.Fatalf("jobs should cascade, got %d %v", jobs, err)
 	}
 }

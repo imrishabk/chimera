@@ -19,6 +19,7 @@ type IngestJob struct {
 	MimeType   *string   `json:"mime_type,omitempty" db:"mime_type"`
 	FileSize   *int64    `json:"file_size,omitempty" db:"file_size"`
 	Checksum   *string   `json:"checksum,omitempty" db:"checksum"`
+	DocIDs     []string  `json:"doc_ids" db:"doc_ids"`
 	CreatedAt  time.Time `json:"created_at" db:"created_at"`
 	UpdatedAt  time.Time `json:"updated_at" db:"updated_at"`
 }

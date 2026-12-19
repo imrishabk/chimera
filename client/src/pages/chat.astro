@@ -1,0 +1,8 @@
+---
+import AppShell from '../components/layout/AppShell.astro';
+import ChatApp from '../components/chat/ChatApp';
+---
+
+<AppShell title="Chat" current="chat">
+  <ChatApp client:only="react" />
+</AppShell>

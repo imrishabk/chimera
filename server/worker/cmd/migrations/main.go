@@ -7,16 +7,17 @@ import (
 	"strings"
 
 	"charm.land/log/v2"
-	"github.com/imrishabk/chimera/services/worker/migrations"
+	"github.com/imrishabk/chimera/server/worker/migrations"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/joho/godotenv"
 	"github.com/pressly/goose/v3"
 )
 
 func init() {
-	if err := godotenv.Load("../../.env"); err != nil {
-		log.Fatal("failed to load .env file", "error", err)
-	}
+	// .env is a developer convenience only. The migrate container receives its
+	// configuration through the process environment, so a missing .env must not
+	// be fatal.
+	_ = godotenv.Load("../../.env")
 }
 
 func main() {
